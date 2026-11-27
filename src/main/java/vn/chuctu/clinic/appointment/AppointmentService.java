@@ -20,11 +20,13 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Transactional;
 import vn.chuctu.clinic.account.User;
+import vn.chuctu.clinic.common.ApiException;
 import vn.chuctu.clinic.common.Body;
 import vn.chuctu.clinic.common.Constants;
 import vn.chuctu.clinic.common.Counters;
 import vn.chuctu.clinic.common.Errors;
 import vn.chuctu.clinic.common.Likes;
+import vn.chuctu.clinic.common.Rules;
 import vn.chuctu.clinic.common.Tx;
 import vn.chuctu.clinic.common.VnTime;
 import vn.chuctu.clinic.patient.Patient;
@@ -172,6 +174,31 @@ public class AppointmentService {
             return createAppointment(patient, req.serviceType(), req.slotDate(), req.slotStart(), "COUNTER", patient.getUserId(),
                     staff.getId(), null, SlotService.COUNTER);
         });
+    }
+
+    /**
+     * Tiếp nhận tại quầy: đặt phiếu hôm nay vào khung còn nhận được sớm nhất (khung đang diễn ra, đầy thì khung kế). Mỗi lần
+     * thử là một giao dịch riêng của counterBook; khung vừa đầy thì thử khung sau. Check-in do nơi gọi làm sau đó.
+     */
+    public Appointment walkIn(User staff, long patientId, String serviceType) {
+        Instant now = clock.instant();
+        LocalDate today = VnTime.today(now);
+        for (String start : Rules.SLOTS) {
+            if (slots.timeIssue(today, start, SlotService.COUNTER, now) != null) continue;
+            try {
+                return counterBook(staff, new BookingRequest(patientId, serviceType, today, start, null));
+            } catch (ApiException e) {
+                // Khung vừa đủ chỗ, hoặc vừa hết giờ trong lúc xử lý (qua mốc giờ tròn): thử khung sau
+                if ("SLOT_FULL".equals(e.code()) || "SLOT_UNAVAILABLE".equals(e.code())) continue;
+                if ("ALREADY_BOOKED".equals(e.code())) {
+                    // Câu cho tiếp tân: thường là người đã đặt trước nay có mặt tại quầy
+                    throw Errors.conflict("Bệnh nhân này đã có phiếu khám hôm nay. Cô chú tìm phiếu trong lịch trong ngày rồi bấm Check-in.",
+                            "ALREADY_BOOKED");
+                }
+                throw e;
+            }
+        }
+        throw Errors.conflict("Hôm nay đã hết chỗ khám. Cô chú hẹn bệnh nhân ngày khác.", "NO_SLOT_TODAY");
     }
 
     private static boolean isBlank(String s) {

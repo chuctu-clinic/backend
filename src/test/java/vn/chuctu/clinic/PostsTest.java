@@ -146,28 +146,20 @@ class PostsTest extends IntegrationTest {
     }
 
     @Test
-    @DisplayName("A5: danh sách quản trị trả riêng 4 trang thông tin cố định để Admin mở sửa, lưu được không cần ảnh thu nhỏ")
-    void traRiengTrangCoDinh() {
+    @DisplayName("danh sách quản trị không còn 4 trang thông tin cố định; không ai sửa được các trang này")
+    void trangCoDinhKhongSuaDuoc() {
         var admin = admin();
         var list = admin.get("/api/admin/posts?status=DRAFT&q=khong-co").expectStatus(200).json();
         assertThat(list.get("total").intValue()).isZero();
-        JsonNode pages = list.get("pages");
-        assertThat(pages.size()).isEqualTo(4);
-        java.util.List<String> slugs = new java.util.ArrayList<>();
-        for (JsonNode p : pages) {
-            assertThat(p.get("category").stringValue()).isEqualTo("TRANG");
-            assertThat(p.has("content")).isFalse();
-            slugs.add(p.get("slug").stringValue());
-        }
-        assertThat(slugs).containsExactlyInAnyOrder("gioi-thieu", "dich-vu", "huong-dan", "lien-he");
+        assertThat(list.has("pages")).isFalse();
 
-        // Trang cố định không có ảnh thu nhỏ vẫn lưu được khi đang công khai
-        JsonNode about = pages.get(slugs.indexOf("gioi-thieu"));
-        var saved = admin.put("/api/admin/posts/" + id(about), body("summary", "Mô tả mới", "thumbnailUrl", null, "status", "PUBLISHED"))
-                .expectStatus(200).json().get("post");
-        assertThat(saved.get("summary").stringValue()).isEqualTo("Mô tả mới");
+        var about = client().get("/api/posts/gioi-thieu").expectStatus(200).json().get("post");
+        String summary = about.get("summary").stringValue();
+        JsonNode err = admin.put("/api/admin/posts/" + id(about), body("summary", "Mô tả mới", "status", "PUBLISHED"))
+                .expectStatus(403).json().get("error");
+        assertThat(err.get("message").stringValue()).isEqualTo("Trang thông tin cố định của website không chỉnh sửa được.");
         assertThat(client().get("/api/posts/gioi-thieu").expectStatus(200).json().get("post").get("summary").stringValue())
-                .isEqualTo("Mô tả mới");
+                .isEqualTo(summary);
     }
 
     // ---------- Thứ tự và phân trang ở trang quản trị ----------
@@ -399,13 +391,10 @@ class PostsTest extends IntegrationTest {
     void khongAnDuocTrangCoDinh() {
         var admin = admin();
         var page = client().get("/api/posts/lien-he").expectStatus(200).json().get("post");
-        for (String status : java.util.List.of("HIDDEN", "DRAFT")) {
-            var res = admin.put("/api/admin/posts/" + id(page), body("status", status)).expectStatus(400).json().get("error");
-            assertThat(res.get("fields").has("status")).isTrue();
+        for (String status : java.util.List.of("HIDDEN", "DRAFT", "PUBLISHED")) {
+            admin.put("/api/admin/posts/" + id(page), body("status", status)).expectStatus(403);
             client().get("/api/posts/lien-he").expectStatus(200);
         }
-        // Sửa nội dung mà vẫn giữ Đã công khai thì được
-        admin.put("/api/admin/posts/" + id(page), body("title", "Liên hệ", "status", "PUBLISHED")).expectStatus(200);
         assertThat(jdbc.queryForObject("SELECT status FROM posts WHERE slug = 'lien-he'", String.class)).isEqualTo("PUBLISHED");
     }
 
@@ -543,15 +532,13 @@ class PostsTest extends IntegrationTest {
     }
 
     @Test
-    @DisplayName("[java] trang thông tin cố định: sửa được, ép về TRANG, ghim thì báo lỗi, công khai theo slug")
+    @DisplayName("[java] trang thông tin cố định: không sửa được (kể cả đổi chuyên mục), công khai theo slug")
     void trangThongTinCoDinh() {
         var admin = admin();
         var page = client().get("/api/posts/dich-vu").expectStatus(200).json().get("post");
         assertThat(page.get("slug").stringValue()).isEqualTo("dich-vu");
-        var edited = admin.put("/api/admin/posts/" + id(page), body("category", "TIN_TUC", "title", "Dịch vụ mới")).expectStatus(200)
-                .json().get("post");
-        assertThat(edited.get("category").stringValue()).isEqualTo("TRANG");
-        assertThat(edited.get("title").stringValue()).isEqualTo("Dịch vụ mới");
+        admin.put("/api/admin/posts/" + id(page), body("category", "TIN_TUC", "title", "Dịch vụ mới")).expectStatus(403);
+        assertThat(jdbc.queryForObject("SELECT category FROM posts WHERE slug = 'dich-vu'", String.class)).isEqualTo("TRANG");
         // Lọc công khai theo TRANG vẫn thấy trang (Node dùng POST_CATEGORIES[category])
         assertThat(publicList("?category=TRANG").get("total").intValue()).isEqualTo(4);
         assertThat(publicList("").get("total").intValue()).isZero();

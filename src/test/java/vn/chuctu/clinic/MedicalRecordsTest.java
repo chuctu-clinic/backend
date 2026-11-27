@@ -40,13 +40,44 @@ class MedicalRecordsTest extends IntegrationTest {
         long appt = todayAppointment(patientId);
         staff.post("/api/staff/appointments/" + appt + "/checkin", body()).expectStatus(200);
         callIn(staff, appt);
-        var res = staff.post("/api/staff/appointments/" + appt + "/record", data).expectStatus(201);
+        // Lời khuyên của bác sĩ bắt buộc: test không quan tâm nội dung thì điền sẵn
+        Map<String, Object> withAdvice = new java.util.LinkedHashMap<>(data);
+        withAdvice.putIfAbsent("advice", "Nghỉ ngơi");
+        var res = staff.post("/api/staff/appointments/" + appt + "/record", withAdvice).expectStatus(201);
         return new Visit(appt, res.json().get("record"));
     }
 
     private Visit completedVisit(TestClient staff, String patientId) {
         return completedVisit(staff, patientId, body("diagnosis", "Đau lưng", "doctorName", "BS An", "advice", "Tập vươn vai mỗi sáng",
                 "treatmentNotes", body("physio", "Chiếu đèn hồng ngoại")));
+    }
+
+    @Test
+    @DisplayName("lời khuyên của bác sĩ bắt buộc: thiếu thì không lập được phiếu, sửa phiếu không được xoá trống")
+    void loiKhuyenBatBuoc() {
+        var staff = clinicStaff();
+        var user = client().registerUser();
+        long appt = todayAppointment(user.selfPatientId());
+        staff.post("/api/staff/appointments/" + appt + "/checkin", body()).expectStatus(200);
+        callIn(staff, appt);
+        JsonNode err = staff.post("/api/staff/appointments/" + appt + "/record", body("diagnosis", "Đau lưng", "advice", "  "))
+                .expectStatus(400).json().get("error");
+        assertThat(err.get("code").stringValue()).isEqualTo("VALIDATION");
+        assertThat(err.get("fields").get("advice").stringValue()).isEqualTo("Vui lòng nhập lời khuyên của bác sĩ.");
+        // Chẩn đoán cũng bắt buộc như trên giao diện
+        JsonNode noDiagnosis = staff.post("/api/staff/appointments/" + appt + "/record", body("advice", "Nghỉ ngơi"))
+                .expectStatus(400).json().get("error");
+        assertThat(noDiagnosis.get("fields").get("diagnosis").stringValue()).isEqualTo("Vui lòng nhập chẩn đoán.");
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM medical_records", Integer.class)).isZero();
+
+        String id = staff.post("/api/staff/appointments/" + appt + "/record", body("diagnosis", "Đau lưng", "advice", "Nghỉ ngơi"))
+                .expectStatus(201).json().get("record").get("id").stringValue();
+        JsonNode editErr = staff.put("/api/staff/records/" + id, body("advice", "")).expectStatus(400).json().get("error");
+        assertThat(editErr.get("fields").get("advice").stringValue()).isEqualTo("Vui lòng nhập lời khuyên của bác sĩ.");
+        staff.put("/api/staff/records/" + id, body("diagnosis", "")).expectStatus(400);
+        assertThat(jdbc.queryForObject("SELECT advice FROM medical_records", String.class)).isEqualTo("Nghỉ ngơi");
+        // Sửa ô khác (không gửi lời khuyên) vẫn được
+        staff.put("/api/staff/records/" + id, body("diagnosis", "Đau thắt lưng")).expectStatus(200);
     }
 
     // ---------- Xem kết quả khám (BR.20, BR.21) ----------
@@ -273,7 +304,7 @@ class MedicalRecordsTest extends IntegrationTest {
         callIn(staff, appt);
         Instant fixed = Instant.now().truncatedTo(java.time.temporal.ChronoUnit.SECONDS).plusMillis(123);
         clock.set(fixed);
-        staff.post("/api/staff/appointments/" + appt + "/record", body("diagnosis", "Đau vai")).expectStatus(201);
+        staff.post("/api/staff/appointments/" + appt + "/record", body("diagnosis", "Đau vai", "advice", "Nghỉ ngơi")).expectStatus(201);
 
         java.time.LocalDateTime expected = java.time.LocalDateTime.ofInstant(fixed, java.time.ZoneOffset.UTC);
         assertThat(jdbc.queryForObject("SELECT updated_at FROM appointments WHERE id = ?", java.time.LocalDateTime.class, appt))

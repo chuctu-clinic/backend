@@ -254,7 +254,7 @@ class QueueTest extends IntegrationTest {
         assertThat(q.get("treatmentWaitingCount").intValue()).isEqualTo(1);
         assertThat(q.get("awaitingConclusion").size()).isEqualTo(1);
         clinic().post("/api/staff/appointments/" + firstAppt + "/record",
-                body("diagnosis", "Đau vai gáy", "pulse", "78", "bloodPressure", "120/80", "doctorName", "BS. Minh")).expectStatus(201);
+                body("diagnosis", "Đau vai gáy", "pulse", "78", "bloodPressure", "120/80", "doctorName", "BS. Minh", "advice", "Nghỉ ngơi")).expectStatus(201);
         q = queueState(staff);
         assertThat(q.get("completedCount").intValue()).isEqualTo(1);
         assertThat(q.get("awaitingConclusion").size()).isZero();
@@ -329,7 +329,7 @@ class QueueTest extends IntegrationTest {
         long a = todayAppointment("Người sửa phiếu");
         staff.post("/api/staff/appointments/" + a + "/checkin", body()).expectStatus(200);
         callIn(staff, a);
-        var created = staff.post("/api/staff/appointments/" + a + "/record", body("diagnosis", "Đau lưng")).expectStatus(201).json();
+        var created = staff.post("/api/staff/appointments/" + a + "/record", body("diagnosis", "Đau lưng", "advice", "Nghỉ ngơi")).expectStatus(201).json();
         var updated = staff.put("/api/staff/records/" + created.get("record").get("id").stringValue(),
                 body("diagnosis", "Thoát vị đĩa đệm nhẹ")).expectStatus(200).json();
         var history = updated.get("record").get("editHistory");
@@ -391,7 +391,7 @@ class QueueTest extends IntegrationTest {
         long a = todayAppointment("Người quá hạn sửa");
         staff.post("/api/staff/appointments/" + a + "/checkin", body()).expectStatus(200);
         callIn(staff, a);
-        var created = staff.post("/api/staff/appointments/" + a + "/record", body("diagnosis", "Đau gối")).expectStatus(201).json();
+        var created = staff.post("/api/staff/appointments/" + a + "/record", body("diagnosis", "Đau gối", "advice", "Nghỉ ngơi")).expectStatus(201).json();
         String id = created.get("record").get("id").stringValue();
         assertThat(created.get("record").get("editableUntil").stringValue()).isNotEmpty();
         jdbc.update("UPDATE medical_records SET created_at = ? WHERE id = ?",

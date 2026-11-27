@@ -86,7 +86,7 @@ class VisitFlowTest extends IntegrationTest {
     }
 
     private JsonNode record(TestClient who, long appt, int status) {
-        return who.post("/api/staff/appointments/" + appt + "/record", body("diagnosis", "Thoái hoá đốt sống cổ", "pulse", "76"))
+        return who.post("/api/staff/appointments/" + appt + "/record", body("diagnosis", "Thoái hoá đốt sống cổ", "pulse", "76", "advice", "Tập cổ nhẹ mỗi sáng"))
                 .expectStatus(status).json();
     }
 
@@ -140,6 +140,8 @@ class VisitFlowTest extends IntegrationTest {
         // Bác sĩ đã khám kết luận: phiếu hoàn thành, tên bác sĩ lấy theo tài khoản khi không ghi
         JsonNode rec = record(doc, appt, 201).get("record");
         assertThat(rec.get("doctorName").stringValue()).isEqualTo(doctor.getFullName());
+        // Phiếu kết quả ghi cả kỹ thuật viên đã điều trị
+        assertThat(rec.get("technicianName").stringValue()).isEqualTo(technician.getFullName());
         assertThat(apptStatus(appt)).isEqualTo("COMPLETED");
         assertThat(visitStatus(appt)).isEqualTo("COMPLETED");
 
@@ -147,6 +149,9 @@ class VisitFlowTest extends IntegrationTest {
         JsonNode edited = doc.put("/api/staff/records/" + rec.get("id").stringValue(), body("diagnosis", "Thoái hoá cột sống cổ C5-C6"))
                 .expectStatus(200).json().get("record");
         assertThat(edited.get("editHistory").get(0).get("editedByName").stringValue()).isEqualTo(doctor.getFullName());
+        assertThat(edited.get("technicianName").stringValue()).isEqualTo(technician.getFullName());
+        JsonNode listed = doc.get("/api/staff/appointments/" + appt).expectStatus(200).json().get("record");
+        assertThat(listed.get("technicianName").stringValue()).isEqualTo(technician.getFullName());
     }
 
     @Test
@@ -154,7 +159,9 @@ class VisitFlowTest extends IntegrationTest {
     void ketLuanThang() {
         long appt = checkedIn("Trần Thị Tư Vấn");
         doc.post("/api/staff/exam/call-next", body()).expectStatus(200);
-        record(doc, appt, 201);
+        JsonNode rec = record(doc, appt, 201).get("record");
+        // Không điều trị thì không có kỹ thuật viên
+        assertThat(rec.get("technicianName").isNull()).isTrue();
         assertThat(apptStatus(appt)).isEqualTo("COMPLETED");
         assertThat(visitStatus(appt)).isEqualTo("COMPLETED");
     }
@@ -240,11 +247,34 @@ class VisitFlowTest extends IntegrationTest {
         // Chọn "Khác" thì phải ghi rõ kỹ thuật gì
         JsonNode khac = doc.post("/api/staff/exam/" + id + "/order", body("treatmentKinds", List.of("KHAC"))).expectStatus(400).json();
         assertThat(khac.get("error").get("fields").has("treatmentOther")).isTrue();
-        JsonNode state = doc.post("/api/staff/exam/" + id + "/order",
-                body("treatmentKinds", List.of("CHAM_CUU", "KHAC"), "treatmentOther", "Giác hơi lưng")).expectStatus(200).json();
+        Map<String, Object> withOther = new java.util.LinkedHashMap<>(order());
+        withOther.put("treatmentKinds", List.of("CHAM_CUU", "KHAC"));
+        withOther.put("treatmentOther", "Giác hơi lưng");
+        JsonNode state = doc.post("/api/staff/exam/" + id + "/order", withOther).expectStatus(200).json();
         assertThat(state.get("seats").get(0).get("treatmentOther").stringValue()).isEqualTo("Giác hơi lưng");
         ktv.post("/api/staff/treatment/" + id + "/report", body("note", "chỉ có ghi chú")).expectStatus(400);
         assertThat(visitStatus(appt)).isEqualTo("IN_ROOM");
+    }
+
+    @Test
+    @DisplayName("chỉ định: bắt buộc nhập triệu chứng, mạch, huyết áp, chẩn đoán ban đầu, ghi chú cho kỹ thuật viên; tiền sử bệnh không bắt buộc")
+    void chiDinhBatBuocTruTienSu() {
+        long appt = checkedIn("Lê Bắt Buộc");
+        doc.post("/api/staff/exam/call-next", body()).expectStatus(200);
+        String id = checkinId(appt);
+        JsonNode fields = doc.post("/api/staff/exam/" + id + "/order", body("treatmentKinds", List.of("CHAM_CUU"), "symptoms", "  "))
+                .expectStatus(400).json().get("error").get("fields");
+        assertThat(fields.get("symptoms").stringValue()).isEqualTo("Vui lòng nhập triệu chứng, lý do đến khám.");
+        assertThat(fields.get("pulse").stringValue()).isEqualTo("Vui lòng nhập mạch.");
+        assertThat(fields.get("bloodPressure").stringValue()).isEqualTo("Vui lòng nhập huyết áp.");
+        assertThat(fields.get("prelimDiagnosis").stringValue()).isEqualTo("Vui lòng nhập chẩn đoán ban đầu.");
+        assertThat(fields.get("treatmentOrder").stringValue()).isEqualTo("Vui lòng nhập ghi chú cho kỹ thuật viên.");
+        assertThat(fields.has("medicalHistory")).isFalse();
+        assertThat(visitStatus(appt)).isEqualTo("EXAMINING");
+
+        Map<String, Object> noHistory = new java.util.LinkedHashMap<>(order());
+        noHistory.remove("medicalHistory");
+        doc.post("/api/staff/exam/" + id + "/order", noHistory).expectStatus(200);
     }
 
     @Test

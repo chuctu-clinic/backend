@@ -70,6 +70,16 @@ final class AppointmentForms {
         return new CounterBooking(new BookingRequest(patientId, serviceType, date, start, null), checkInNow);
     }
 
+    /** Tiếp nhận tại quầy: server tự chọn khung giờ hôm nay. */
+    record WalkIn(long patientId, String serviceType) {}
+
+    static WalkIn walkIn(Body b) {
+        Long patientId = requiredId(b, "patientId");
+        String serviceType = serviceType(b);
+        b.check();
+        return new WalkIn(patientId, serviceType);
+    }
+
     record Slot(LocalDate date, String start) {}
 
     static Slot reschedule(Body b) {

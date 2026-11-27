@@ -75,7 +75,7 @@ class UserAppointmentsTest extends IntegrationTest {
         assertThat(hasResult(user)).isFalse();
         var doctor = clinicStaff();
         callIn(doctor, apptId);
-        doctor.post("/api/staff/appointments/" + apptId + "/record", body("diagnosis", "Đau vai")).expectStatus(201);
+        doctor.post("/api/staff/appointments/" + apptId + "/record", body("diagnosis", "Đau vai", "advice", "Nghỉ ngơi")).expectStatus(201);
         assertThat(hasResult(user)).isTrue();
         assertThat(user.get("/api/me/appointments/" + apptId).expectStatus(200).json().get("appointment").get("hasResult").booleanValue())
                 .isTrue();

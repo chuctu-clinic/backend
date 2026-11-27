@@ -87,7 +87,27 @@ public class RecordService {
     // ---------- Hình dạng trả về giao diện ----------
 
     /** recordView của Node. {@code appt} và {@code patient} có thể null. */
+    /** Tên kỹ thuật viên đã điều trị của từng phiếu (theo lượt check-in của phiếu); không điều trị thì không có trong kết quả. */
+    private Map<Long, String> technicianNames(List<MedicalRecord> list) {
+        Map<Long, String> out = new HashMap<>();
+        List<Long> checkinIds = list.stream().map(MedicalRecord::getCheckinId).filter(java.util.Objects::nonNull).distinct().toList();
+        if (checkinIds.isEmpty()) return out;
+        String marks = String.join(",", java.util.Collections.nCopies(checkinIds.size(), "?"));
+        Map<Long, String> byCheckin = new HashMap<>();
+        jdbc.query("SELECT c.id, u.full_name FROM checkins c JOIN users u ON u.id = c.technician_id WHERE c.id IN (" + marks + ")",
+                rs -> { byCheckin.put(rs.getLong(1), rs.getString(2)); }, checkinIds.toArray());
+        for (MedicalRecord r : list) {
+            if (r.getCheckinId() != null && byCheckin.containsKey(r.getCheckinId())) out.put(r.getId(), byCheckin.get(r.getCheckinId()));
+        }
+        return out;
+    }
+
     private Map<String, Object> recordView(MedicalRecord r, Appointment appt, Patient patient, List<MedicalRecordEdit> history) {
+        return recordView(r, appt, patient, history, technicianNames(List.of(r)).get(r.getId()));
+    }
+
+    private Map<String, Object> recordView(MedicalRecord r, Appointment appt, Patient patient, List<MedicalRecordEdit> history,
+            String technicianName) {
         Map<String, Object> out = new LinkedHashMap<>();
         out.put("id", String.valueOf(r.getId()));
         out.put("appointmentId", String.valueOf(r.getAppointmentId()));
@@ -106,6 +126,8 @@ public class RecordService {
         out.put("advice", r.getAdvice());
         out.put("followUpDate", r.getFollowUpDate() == null ? null : r.getFollowUpDate().toString());
         out.put("doctorName", r.getDoctorName());
+        // Kỹ thuật viên đã điều trị (null khi bác sĩ kết luận thẳng, không qua điều trị)
+        out.put("technicianName", technicianName);
         List<Map<String, Object>> editHistory = new ArrayList<>();
         for (MedicalRecordEdit h : history) {
             Map<String, Object> item = new LinkedHashMap<>();
@@ -159,9 +181,10 @@ public class RecordService {
         for (MedicalRecordEdit e : edits.findByMedicalRecordIdInOrderByIdAsc(list.stream().map(MedicalRecord::getId).toList())) {
             history.computeIfAbsent(e.getMedicalRecordId(), k -> new ArrayList<>()).add(e);
         }
+        Map<Long, String> technicians = technicianNames(list);
         for (MedicalRecord r : list) {
             Map<String, Object> view = recordView(r, apptMap.get(r.getAppointmentId()), patientMap.get(r.getPatientId()),
-                    history.getOrDefault(r.getId(), List.of()));
+                    history.getOrDefault(r.getId(), List.of()), technicians.get(r.getId()));
             view.put("recordedByName", staffNames.get(r.getRecordedBy()));
             out.add(view);
         }
@@ -192,6 +215,7 @@ public class RecordService {
             throw Errors.conflict("Chỉ lập phiếu kết quả cho người đang được khám.", "NOT_IN_PROGRESS");
         }
         queue.assertOwnPatient(staff, checkin);
+        assertRequired(data, true);
         Instant now = now();
         MedicalRecord record = new MedicalRecord();
         record.setPatientId(appt.getPatientId());
@@ -238,8 +262,24 @@ public class RecordService {
         return Errors.conflict("Phiếu khám này đã có phiếu kết quả.", "RECORD_EXISTS");
     }
 
+    /**
+     * Chẩn đoán và lời khuyên của bác sĩ bắt buộc (khớp validateRecord ở giao diện): lập phiếu thì phải có; sửa phiếu thì không
+     * gửi là giữ nguyên, gửi trống là xoá nên bị từ chối.
+     */
+    private static void assertRequired(RecordData data, boolean creating) {
+        Map<String, String> fields = new LinkedHashMap<>();
+        if (missing(data.diagnosis(), creating)) fields.put("diagnosis", "Vui lòng nhập chẩn đoán.");
+        if (missing(data.advice(), creating)) fields.put("advice", "Vui lòng nhập lời khuyên của bác sĩ.");
+        if (!fields.isEmpty()) throw Errors.validation(fields);
+    }
+
+    private static boolean missing(vn.chuctu.clinic.common.Opt<String> value, boolean creating) {
+        return creating ? value.get() == null : value.isPresent() && value.get() == null;
+    }
+
     /** Sửa phiếu kết quả; ghi lại người sửa, thời điểm và nội dung thay đổi (UC.9.9). */
     public Map<String, Object> updateRecord(User staff, long recordId, RecordData data) {
+        assertRequired(data, false);
         MedicalRecord peek = records.findById(recordId).orElseThrow(() -> Errors.notFound(NOT_FOUND));
         Patient patient = patients.findById(peek.getPatientId()).orElseThrow(() -> Errors.notFound("Không tìm thấy hồ sơ bệnh nhân."));
         if (patient.isLocked()) throw Errors.forbidden("Hồ sơ đang bị khoá nên không sửa được phiếu kết quả.");
