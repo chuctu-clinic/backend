@@ -4,6 +4,7 @@ import jakarta.servlet.http.HttpServletResponse;
 import java.time.Clock;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.regex.Pattern;
 import org.springframework.http.ResponseEntity;
@@ -91,8 +92,11 @@ public class AuthController {
         if (dob != null && !dob.isBefore(VnTime.today(clock.instant()))) body.fail("dob", "Ngày sinh phải trước hôm nay.");
         String gender = body.requiredEnum("gender", GENDERS, "Cô chú vui lòng chọn giới tính.");
         String address = body.optionalText("address", 300).get();
+        // Email không bắt buộc: bỏ trống (hoặc không gửi) là không có email
+        String email = body.clearableString("email", s -> Body.jsTrim(s).toLowerCase(Locale.ROOT),
+                s -> Body.isEmail(s) ? Body.tooLongEmail(s) : "Email chưa đúng, ví dụ ten@email.com.").get();
         body.check();
-        return auth.startRegister(new RegisterData(fullName, phone, dob, gender, address));
+        return auth.startRegister(new RegisterData(fullName, phone, dob, gender, address, email));
     }
 
     @PostMapping("/register/verify")

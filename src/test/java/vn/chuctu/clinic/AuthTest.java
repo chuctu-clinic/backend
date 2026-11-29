@@ -458,6 +458,50 @@ class AuthTest extends IntegrationTest {
     }
 
     @Test
+    @DisplayName("[java] đăng ký có email (không bắt buộc): lưu chữ thường vào tài khoản và hồ sơ chính chủ")
+    void dangKyCoEmail() {
+        var agent = client();
+        var body = new java.util.HashMap<>(registration("0911000011"));
+        body.put("email", "  Co.Chu@Mail.com ");
+        var start = agent.post("/api/auth/register", body).expectStatus(200).json();
+        JsonNode user = agent.post("/api/auth/register/verify", Map.of("phone", "0911000011", "code", start.get("devCode").stringValue()))
+                .expectStatus(201).json().get("user");
+        assertThat(user.get("email").stringValue()).isEqualTo("co.chu@mail.com");
+        assertThat(jdbc.queryForObject("SELECT email FROM patients WHERE phone = '0911000011'", String.class)).isEqualTo("co.chu@mail.com");
+    }
+
+    @Test
+    @DisplayName("[java] đăng ký không nhập email (bỏ trống hoặc không gửi) thì tài khoản không có email")
+    void dangKyKhongEmail() {
+        var body = new java.util.HashMap<>(registration("0911000012"));
+        body.put("email", "");
+        var agent = client();
+        var start = agent.post("/api/auth/register", body).expectStatus(200).json();
+        JsonNode user = agent.post("/api/auth/register/verify", Map.of("phone", "0911000012", "code", start.get("devCode").stringValue()))
+                .expectStatus(201).json().get("user");
+        assertThat(user.get("email").isNull()).isTrue();
+        client().registerUser("0911000013", "Nguyễn Văn B");
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM users WHERE email IS NULL AND phone IN ('0911000012', '0911000013')", Integer.class)).isEqualTo(2);
+    }
+
+    @Test
+    @DisplayName("[java] đăng ký: email sai định dạng hoặc đã thuộc tài khoản khác thì báo ở ô email")
+    void dangKyEmailSaiHoacTrung() {
+        var bad = new java.util.HashMap<>(registration("0911000014"));
+        bad.put("email", "khong-phai-email");
+        var res = client().post("/api/auth/register", bad).expectStatus(400);
+        assertThat(fields(res).get("email").stringValue()).isEqualTo("Email chưa đúng, ví dụ ten@email.com.");
+
+        var staff = createUser("RECEPTIONIST");
+        jdbc.update("UPDATE users SET email = 'quay.test@chuctu.vn' WHERE id = ?", staff.getId());
+        var taken = new java.util.HashMap<>(registration("0911000014"));
+        taken.put("email", "Quay.Test@chuctu.vn");
+        var conflict = client().post("/api/auth/register", taken).expectStatus(409);
+        assertThat(errorCode(conflict)).isEqualTo("EMAIL_TAKEN");
+        assertThat(fields(conflict).get("email").stringValue()).isEqualTo("Email này đã dùng cho tài khoản khác.");
+    }
+
+    @Test
     @DisplayName("[java] đăng ký: lỗi từng ô theo thứ tự ô và thông báo như zod")
     void dangKyLoiTungO() {
         var res = client().post("/api/auth/register", "{}").expectStatus(400);
