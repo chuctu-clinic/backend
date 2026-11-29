@@ -35,7 +35,8 @@ import vn.chuctu.clinic.patient.PatientService.PatientInput;
 public class AuthService {
 
     /** Thông tin đăng ký đã kiểm tra, giữ cùng mã xác nhận cho tới khi người dùng nhập đúng mã. */
-    public record RegisterData(String fullName, String phone, LocalDate dob, String gender, String address) {}
+    /** Thông tin đăng ký; email không bắt buộc (null: không có). */
+    public record RegisterData(String fullName, String phone, LocalDate dob, String gender, String address, String email) {}
 
     /** Kết quả bước đầu của đăng nhập: vào luôn (user) hoặc phải nhập mã (otp). */
     public record LoginStart(User user, boolean needCode, Map<String, Object> otp) {}
@@ -89,12 +90,14 @@ public class AuthService {
 
     public Map<String, Object> startRegister(RegisterData data) {
         if (users.existsByPhone(data.phone())) throw phoneTaken(true);
+        if (data.email() != null && users.findByEmail(data.email()).isPresent()) throw emailTaken();
         ObjectNode registerData = mapper.createObjectNode();
         registerData.put("fullName", data.fullName());
         registerData.put("phone", data.phone());
         registerData.put("dob", data.dob().toString());
         registerData.put("gender", data.gender());
         registerData.put("address", data.address());
+        registerData.put("email", data.email());
         return otp.issue(data.phone(), "REGISTER", registerData, null);
     }
 
@@ -107,6 +110,9 @@ public class AuthService {
         Map<String, Object> data = doc.getRegisterData();
         if (data == null) throw Errors.badRequest("Không tìm thấy thông tin đăng ký. Cô chú vui lòng đăng ký lại.");
         if (users.existsByPhone(phone)) throw phoneTaken(false);
+        // Trong lúc chờ mã, email có thể đã được gán cho tài khoản khác
+        String email = data.get("email") instanceof String address && !address.isEmpty() ? address : null;
+        if (email != null && users.findByEmail(email).isPresent()) throw emailTaken();
 
         return tx.execute(status -> {
             User user = new User();
@@ -115,12 +121,13 @@ public class AuthService {
             user.setDob(data.get("dob") == null ? null : LocalDate.parse((String) data.get("dob")));
             user.setGender((String) data.get("gender"));
             user.setAddress((String) data.get("address"));
+            user.setEmail(email);
             user.setRole("USER");
             user.setLastLoginAt(now());
             user = users.save(user);
             // Hồ sơ khám của chính chủ tài khoản được tạo sẵn
             patients.createPatient(new PatientInput(user.getFullName(), user.getDob(), null, user.getGender(),
-                    user.getPhone(), user.getAddress(), null, null), user.getId(), "BAN_THAN", user.getId());
+                    user.getPhone(), user.getAddress(), null, email), user.getId(), "BAN_THAN", user.getId());
             return user;
         });
     }

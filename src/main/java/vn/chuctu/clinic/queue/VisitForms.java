@@ -17,7 +17,10 @@ public final class VisitForms {
 
     private VisitForms() {}
 
-    /** Khám sơ bộ và chỉ định: treatmentKinds là danh sách mã trong Constants.TREATMENT_KINDS, ít nhất một mã. */
+    /**
+     * Khám sơ bộ và chỉ định: treatmentKinds là danh sách mã trong Constants.TREATMENT_KINDS, ít nhất một mã. Triệu chứng, mạch,
+     * huyết áp, chẩn đoán ban đầu và ghi chú cho kỹ thuật viên bắt buộc; tiền sử bệnh không bắt buộc.
+     */
     public record OrderData(String symptoms, String prelimDiagnosis, String pulse, String bloodPressure, List<String> treatmentKinds,
             String treatmentOrder, String medicalHistory, String treatmentOther) {
 
@@ -41,6 +44,14 @@ public final class VisitForms {
         String order = text(body.optionalText("treatmentOrder", NOTE_MAX));
         String other = text(body.optionalText("treatmentOther", NOTE_MAX));
         String history = text(body.optionalText("medicalHistory", NOTE_MAX));
+        // Mọi mục khám sơ bộ đều bắt buộc, trừ tiền sử bệnh
+        if (body.isObject()) {
+            if (symptoms == null) body.fail("symptoms", "Vui lòng nhập triệu chứng, lý do đến khám.");
+            if (pulse == null) body.fail("pulse", "Vui lòng nhập mạch.");
+            if (bloodPressure == null) body.fail("bloodPressure", "Vui lòng nhập huyết áp.");
+            if (diagnosis == null) body.fail("prelimDiagnosis", "Vui lòng nhập chẩn đoán ban đầu.");
+            if (order == null) body.fail("treatmentOrder", "Vui lòng nhập ghi chú cho kỹ thuật viên.");
+        }
         Set<String> kinds = new LinkedHashSet<>();
         JsonNode node = body.node("treatmentKinds");
         if (node != null && node.isArray()) {

@@ -318,8 +318,14 @@ Mọi quy tắc đều được kiểm tra ở server. Giao diện ẩn hay hi�
 - Nhận bệnh từ 8:00 đến 16:30. Phiếu không đến tự huỷ lúc 17:00.
 - Phòng khám có 5 ghế. Nhóm Ưu tiên (đến đúng khung giờ đã đặt) đứng trước nhóm Thường, trong mỗi nhóm xếp theo giờ check-in.
 - Có thể bật tự động mời người kế tiếp vào ghế trống.
+- Tiếp nhận tại quầy (bệnh nhân đang có mặt): server tự đặt phiếu hôm nay vào khung đang diễn ra, khung đó đầy thì khung còn chỗ gần nhất, rồi check-in ngay. Hết chỗ cả ngày hoặc ngoài giờ nhận bệnh thì không tạo phiếu.
+
+**Khám và chỉ định**
+- Khi chỉ định điều trị, bác sĩ phải nhập triệu chứng, mạch, huyết áp, chẩn đoán ban đầu, ghi chú cho kỹ thuật viên và chọn ít nhất một kỹ thuật. Tiền sử bệnh không bắt buộc.
 
 **Phiếu kết quả**
+- Bắt buộc có chẩn đoán và lời khuyên của bác sĩ; khi sửa phiếu không được xoá trống hai ô này.
+- Ghi kèm kỹ thuật viên đã điều trị (lấy theo lượt khám); bác sĩ kết luận thẳng không qua điều trị thì không có.
 - Sửa được trong 24 giờ sau khi xác nhận.
 
 **Tài khoản**

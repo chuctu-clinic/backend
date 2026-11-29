@@ -97,6 +97,10 @@ public class DemoClinic {
             "Phẫu thuật, chấn thương: gãy tay trái năm 2015.", "Dị ứng thuốc: dị ứng penicillin.",
             "Hút thuốc lá hơn 20 năm, đã bỏ được 3 năm.", null, null);
     private static final List<String> DOCTORS = List.of("BS. Nguyễn Văn An", "YS. Trần Thị Bích", "BS. Lê Minh Tuấn");
+    /** Lời khuyên của bác sĩ (bắt buộc trên phiếu kết quả). */
+    private static final List<String> ADVICES = List.of("Nghỉ ngơi hợp lý, tránh làm việc nặng trong tuần này.",
+            "Tập vận động nhẹ mỗi sáng 15 phút, giữ ấm vùng đau.", "Ăn uống đủ chất, ngủ trước 22 giờ, hạn chế ngồi lâu.",
+            "Uống đủ nước, tái khám ngay nếu đau tăng hoặc tê nhiều hơn.");
     private static final List<String> SERVICES = List.of("CHAM_CUU", "XOA_BOP_BAM_HUYET", "VAT_LY_TRI_LIEU", "BOC_THUOC", "CHUA_RO");
     private static final List<String> CANCEL_REASONS = List.of("Bận việc đột xuất", "Sức khoẻ không đi được",
             "Muốn đổi sang ngày giờ khác");
@@ -213,17 +217,59 @@ public class DemoClinic {
                 enteredAt == null ? null : Tx.utc(enteredAt), completedAt == null ? null : Tx.utc(completedAt), Tx.utc(now()));
     }
 
+    private User demoDoctor;
+    private User demoTechnician;
+    private boolean staffLoaded;
+
+    /** Tài khoản Bác sĩ và Kỹ thuật viên mẫu (Seeder tạo trước); không có thì phiếu mẫu ghi tên bác sĩ ngẫu nhiên như trước. */
+    private void loadStaff() {
+        if (staffLoaded) return;
+        staffLoaded = true;
+        for (User u : users.findAll()) {
+            if (demoDoctor == null && "DOCTOR".equals(u.getRole())) demoDoctor = u;
+            if (demoTechnician == null && "TECHNICIAN".equals(u.getRole())) demoTechnician = u;
+        }
+    }
+
+    /**
+     * Lượt khám đã xong theo đúng quy trình: bác sĩ khám sơ bộ và chỉ định, kỹ thuật viên điều trị và báo cáo, bác sĩ kết luận
+     * bằng phiếu kết quả (có lời khuyên). Phiếu vật lý trị liệu ghi vào ô vật lý trị liệu, phiếu không châm cứu hay bấm huyệt ghi
+     * vào ô Khác.
+     */
     private void makeRecord(Appt appt, Long checkinId, LocalDate date, User staff, RecordTemplate tpl, String history) {
+        loadStaff();
         LocalDate followUp = rand() < 0.6 ? date.plusDays(pick(List.of(7, 10, 14))) : null;
+        String advice = pick(ADVICES);
         // Phiếu được xác nhận sau giờ khám khoảng 40 phút, để hạn sửa 24 giờ tính đúng theo ngày khám
         Instant confirmedAt = plusMinutes(VnTime.slotInstant(date, appt.slotStart()), 40);
         if (confirmedAt.isAfter(now())) confirmedAt = now();
+        boolean physio = "VAT_LY_TRI_LIEU".equals(tpl.service());
+        String physioNote = physio ? tpl.other() : null;
+        String otherNote = physio ? null : tpl.other();
+        List<String> kinds = new ArrayList<>();
+        if (tpl.acupuncture() != null) kinds.add("CHAM_CUU");
+        if (tpl.acupressure() != null) kinds.add("XOA_BOP_BAM_HUYET");
+        if (physio) kinds.add("VAT_LY_TRI_LIEU");
+        boolean otherKind = kinds.isEmpty();
+        if (otherKind) kinds.add("KHAC");
+        String doctorName = demoDoctor != null ? demoDoctor.getFullName() : pick(DOCTORS);
+        long recordedBy = demoDoctor != null ? demoDoctor.getId() : staff.getId();
         jdbc.update("INSERT INTO medical_records (patient_id, appointment_id, checkin_id, visit_date, diagnosis, pulse, blood_pressure, "
-                + "treatment_acupuncture, treatment_acupressure, treatment_other, medical_history, follow_up_date, doctor_name, "
-                + "recorded_by, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                + "treatment_acupuncture, treatment_acupressure, treatment_physio, treatment_other, medical_history, advice, follow_up_date, "
+                + "doctor_name, recorded_by, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 appt.patientId(), appt.id(), checkinId, date, tpl.diagnosis(), tpl.pulse(), tpl.bloodPressure(), tpl.acupuncture(),
-                tpl.acupressure(), tpl.other(), history, followUp, pick(DOCTORS), staff.getId(), Tx.utc(confirmedAt),
+                tpl.acupressure(), physioNote, otherNote, history, advice, followUp, doctorName, recordedBy, Tx.utc(confirmedAt),
                 Tx.utc(confirmedAt));
+        if (checkinId == null) return;
+        jdbc.update("UPDATE checkins SET doctor_id = ?, exam_started_at = ?, symptoms = ?, prelim_diagnosis = ?, prelim_pulse = ?, "
+                + "prelim_blood_pressure = ?, medical_history = ?, treatment_kinds = ?, treatment_order = ?, treatment_other = ?, ordered_at = ?, "
+                + "technician_id = ?, report_acupuncture = ?, report_acupressure = ?, report_physio = ?, report_other = ?, treated_at = ? "
+                + "WHERE id = ?",
+                demoDoctor == null ? null : demoDoctor.getId(), Tx.utc(confirmedAt.minusMillis(35 * MIN)), tpl.diagnosis(), tpl.diagnosis(),
+                tpl.pulse(), tpl.bloodPressure(), history, String.join(",", kinds), "Điều trị theo chỉ định, theo dõi phản ứng của bệnh nhân.",
+                otherKind ? tpl.other() : null, Tx.utc(confirmedAt.minusMillis(30 * MIN)),
+                demoTechnician == null ? null : demoTechnician.getId(), tpl.acupuncture(), tpl.acupressure(), physioNote, otherNote,
+                Tx.utc(confirmedAt.minusMillis(5 * MIN)), checkinId);
     }
 
     /** Một lượt khám đã xong trong quá khứ: phiếu Đã hoàn thành, check-in, phiếu kết quả. Khung kín thì bỏ qua lượt này. */
@@ -275,6 +321,10 @@ public class DemoClinic {
 
     public void seed(User receptionist) {
         state = 20261021;
+        // Bean dùng lại giữa các lần seed (DB có thể vừa xoá và tạo lại): đọc lại tài khoản Bác sĩ, Kỹ thuật viên
+        staffLoaded = false;
+        demoDoctor = null;
+        demoTechnician = null;
         Instant now = now();
         LocalDate today = VnTime.today(now);
         String cur = currentSlot(now);
@@ -386,9 +436,12 @@ public class DemoClinic {
             Appt appt = todayAppt(who, receptionist, today, start, "IN_PROGRESS", pick(SERVICES), null);
             long checkinId = makeCheckin(appt, today, now.minusMillis((45 + i * 8L) * MIN), who.user() != null ? "PRIORITY" : "NORMAL",
                     "IN_ROOM", seats[i], now.minusMillis((5 + i * 9L) * MIN), null);
-            // Người đang ở chỗ điều trị đã được bác sĩ khám sơ bộ và chỉ định
-            jdbc.update("UPDATE checkins SET exam_started_at = ?, prelim_diagnosis = ?, treatment_kinds = ?, treatment_order = ?, ordered_at = ? "
-                    + "WHERE id = ?", Tx.utc(now.minusMillis((25 + i * 9L) * MIN)), "Đau mỏi cổ vai gáy", "CHAM_CUU,XOA_BOP_BAM_HUYET",
+            // Người đang ở chỗ điều trị đã được bác sĩ khám sơ bộ (đủ các mục bắt buộc) và chỉ định
+            loadStaff();
+            jdbc.update("UPDATE checkins SET doctor_id = ?, exam_started_at = ?, symptoms = ?, prelim_diagnosis = ?, prelim_pulse = ?, "
+                    + "prelim_blood_pressure = ?, treatment_kinds = ?, treatment_order = ?, ordered_at = ? WHERE id = ?",
+                    demoDoctor == null ? null : demoDoctor.getId(), Tx.utc(now.minusMillis((25 + i * 9L) * MIN)),
+                    "Đau mỏi cổ vai gáy, cứng cổ khi quay đầu.", "Đau mỏi cổ vai gáy", "78", "130/80", "CHAM_CUU,XOA_BOP_BAM_HUYET",
                     "Châm cứu vùng cổ vai, xoa bóp 20 phút", Tx.utc(now.minusMillis((10 + i * 9L) * MIN)), checkinId);
         }
 

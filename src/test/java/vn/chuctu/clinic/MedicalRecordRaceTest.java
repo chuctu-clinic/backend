@@ -44,7 +44,7 @@ class MedicalRecordRaceTest extends IntegrationTest {
                 .doAnswer(call -> jdbc.queryForObject("SELECT COUNT(*) FROM medical_records WHERE appointment_id = ?", Integer.class, appt) > 0)
                 .when(records).existsByAppointmentId(appt);
 
-        var res = staff.post("/api/staff/appointments/" + appt + "/record", body("diagnosis", "Của mình")).expectStatus(409).json();
+        var res = staff.post("/api/staff/appointments/" + appt + "/record", body("diagnosis", "Của mình", "advice", "Nghỉ ngơi")).expectStatus(409).json();
         assertThat(res.get("error").get("code").stringValue()).isEqualTo("RECORD_EXISTS");
         // Giao dịch quay lui hết: phiếu vẫn đang khám, check-in vẫn đang khám sơ bộ, bệnh án của người kia còn nguyên
         assertThat(jdbc.queryForObject("SELECT status FROM appointments WHERE id = ?", String.class, appt)).isEqualTo("IN_PROGRESS");

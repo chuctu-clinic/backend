@@ -109,6 +109,18 @@ public class StaffAppointmentController {
         return ResponseEntity.status(HttpStatus.CREATED).body(Map.of("appointment", appointments.getStaffAppointment(appt.getId())));
     }
 
+    /** Tiếp nhận tại quầy: tạo phiếu hôm nay ở khung còn chỗ gần nhất rồi check-in ngay. */
+    @PostMapping("/appointments/walk-in")
+    ResponseEntity<Map<String, Object>> walkIn(@RequestBody(required = false) JsonNode json) {
+        User staff = currentUser.require();
+        var form = AppointmentForms.walkIn(Body.of(json));
+        // Ngoài giờ nhận bệnh thì báo trước, không tạo phiếu rồi mới lỗi ở bước check-in
+        queue.assertCanCheckInOn(VnTime.today(clock.instant()));
+        Appointment appt = appointments.walkIn(staff, form.patientId(), form.serviceType());
+        queue.checkIn(staff, appt.getId());
+        return ResponseEntity.status(HttpStatus.CREATED).body(Map.of("appointment", appointments.getStaffAppointment(appt.getId())));
+    }
+
     @PostMapping("/appointments/{id}/reschedule")
     Map<String, Object> reschedule(@PathVariable long id, @RequestBody(required = false) JsonNode json) {
         var slot = AppointmentForms.reschedule(Body.of(json));

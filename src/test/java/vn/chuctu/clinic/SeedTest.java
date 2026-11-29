@@ -114,4 +114,25 @@ class SeedTest extends IntegrationTest {
         assertThat(count("users")).isEqualTo(users);
         assertThat(count("appointments")).isEqualTo(appointments);
     }
+
+    @Test
+    @DisplayName("[java] dữ liệu demo theo đúng quy tắc: phiếu kết quả có lời khuyên và kỹ thuật viên, người đang điều trị đủ mục khám bắt buộc")
+    void demoTheoQuyTac() {
+        // Test không tạo sẵn Bác sĩ, Kỹ thuật viên mẫu: tạo ở đây như khi chạy demo thật
+        var doctor = createUser("DOCTOR");
+        var technician = createUser("TECHNICIAN");
+        seeder.run(true);
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM medical_records WHERE advice IS NULL OR advice = ''", Long.class)).isZero();
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM medical_records WHERE doctor_name <> ? OR recorded_by <> ?", Long.class,
+                doctor.getFullName(), doctor.getId())).isZero();
+        // Lượt khám đã có phiếu kết quả: đủ khám sơ bộ, chỉ định, báo cáo của kỹ thuật viên
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM medical_records r JOIN checkins c ON c.id = r.checkin_id "
+                + "WHERE c.technician_id <> ? OR c.technician_id IS NULL OR c.doctor_id IS NULL OR c.symptoms IS NULL "
+                + "OR c.prelim_pulse IS NULL OR c.prelim_blood_pressure IS NULL OR c.prelim_diagnosis IS NULL OR c.treatment_order IS NULL "
+                + "OR c.treatment_kinds IS NULL", Long.class, technician.getId())).isZero();
+        // Người đang ở chỗ điều trị: đủ các mục khám bắt buộc
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM checkins WHERE status = 'IN_ROOM' AND (doctor_id IS NULL OR symptoms IS NULL "
+                + "OR prelim_pulse IS NULL OR prelim_blood_pressure IS NULL OR prelim_diagnosis IS NULL OR treatment_order IS NULL)",
+                Long.class)).isZero();
+    }
 }

@@ -80,7 +80,8 @@ public abstract class IntegrationTest {
     /** Bác sĩ (hoặc Quản trị viên) chỉ định điều trị cho người đang khám sơ bộ của phiếu này. */
     protected void orderTreatment(TestClient doctor, long appointmentId) {
         long checkinId = jdbc.queryForObject("SELECT id FROM checkins WHERE appointment_id = ? AND status = 'EXAMINING'", Long.class, appointmentId);
-        doctor.post("/api/staff/exam/" + checkinId + "/order", TestClient.body("treatmentKinds", List.of("CHAM_CUU"))).expectStatus(200);
+        doctor.post("/api/staff/exam/" + checkinId + "/order", TestClient.body("treatmentKinds", List.of("CHAM_CUU"), "symptoms", "Đau lưng",
+                "pulse", "78", "bloodPressure", "130/80", "prelimDiagnosis", "Đau thắt lưng", "treatmentOrder", "Châm vùng thắt lưng")).expectStatus(200);
     }
 
     @BeforeEach

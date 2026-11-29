@@ -130,7 +130,6 @@ public class PostService {
         out.put("items", items.stream().map(p -> postView(p, false)).toList());
         out.put("total", posts.adminCount(st, cat, pattern));
         out.put("statusCounts", counts);
-        out.put("pages", posts.findByCategoryOrderByIdAsc("TRANG").stream().map(p -> postView(p, false)).toList());
         return out;
     }
 
@@ -161,18 +160,14 @@ public class PostService {
     @Transactional
     public Map<String, Object> updatePost(long id, PostData data) {
         Post post = posts.findById(id).orElseThrow(() -> Errors.notFound(NOT_FOUND));
-        // Trang thông tin cố định luôn hiện trên website: không ẩn, không chuyển về bản nháp (A6)
-        if (post.isPage() && data.status().isPresent() && !"PUBLISHED".equals(data.status().get())) {
-            throw Errors.badRequest("Đây là trang thông tin cố định của website, luôn hiển thị, không ẩn hoặc chuyển về bản nháp được.",
-                    Map.of("fields", Map.of("status", "Trang thông tin cố định luôn ở trạng thái Đã công khai.")), "BAD_REQUEST");
-        }
+        // Trang thông tin cố định (Giới thiệu, Dịch vụ, Hướng dẫn, Liên hệ) luôn hiện trên website và không ai sửa được
+        if (post.isPage()) throw Errors.forbidden("Trang thông tin cố định của website không chỉnh sửa được.");
         if (data.title().isPresent()) post.setTitle(data.title().get());
         if (data.category().isPresent()) post.setCategory(data.category().get());
         if (data.summary().isPresent()) post.setSummary(data.summary().get());
         if (data.thumbnailUrl().isPresent()) post.setThumbnailUrl(data.thumbnailUrl().get());
         if (data.content().isPresent()) post.setContent(data.content().get());
         if (data.authorName().isPresent()) post.setAuthorName(data.authorName().get());
-        if (post.isPage()) post.setCategory("TRANG");
         if (data.status().isPresent()) post.setStatus(data.status().get());
         if (data.publishedAt().get() != null) post.setPublishedAt(data.publishedAt().get());
         if ("PUBLISHED".equals(post.getStatus())) {
