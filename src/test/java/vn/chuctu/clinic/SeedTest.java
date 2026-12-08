@@ -89,7 +89,7 @@ class SeedTest extends IntegrationTest {
         assertThat(count("posts")).isEqualTo(4 + 3 + 1);
         assertThat(appointments).isGreaterThan(50);
         assertThat(count("medical_records")).isGreaterThan(20);
-        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM users WHERE phone = '0912345678'", Long.class)).isEqualTo(1);
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM users WHERE phone = '0987654321'", Long.class)).isEqualTo(1);
 
         // Số chỗ giữ của mỗi khung = số phiếu chưa huỷ, không khung nào vượt 6
         List<Map<String, Object>> mismatched = jdbc.queryForList(
@@ -108,7 +108,9 @@ class SeedTest extends IntegrationTest {
                 .containsExactly(1, 2, 4, 5);
         assertThat(jdbc.queryForObject("SELECT `value` FROM settings WHERE name = 'queue.autoInvite'", String.class))
                 .isEqualTo("false");
-        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM patients WHERE is_locked = 1", Long.class)).isEqualTo(1);
+        // Hồ sơ khoá: một khách tại quầy và người cha trong tài khoản mẫu
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM patients WHERE is_locked = 1", Long.class)).isEqualTo(2);
+        assertThat(count("patients")).isGreaterThan(60);
 
         seeder.run(true);
         assertThat(count("users")).isEqualTo(users);
@@ -116,29 +118,68 @@ class SeedTest extends IntegrationTest {
     }
 
     @Test
-    @DisplayName("[java] dữ liệu demo theo đúng quy tắc: phiếu kết quả có lời khuyên và kỹ thuật viên, người đang điều trị đủ mục khám bắt buộc, người đang chờ đã được giao bác sĩ, kỹ thuật viên")
+    @DisplayName("[java] dữ liệu demo theo đúng quy tắc: phiếu kết quả có lời khuyên và do bác sĩ lập, lượt có điều trị đủ chỉ định và kỹ thuật viên, mỗi bước khám đều có người")
     void demoTheoQuyTac() {
-        // Test không tạo sẵn Bác sĩ, Kỹ thuật viên mẫu: tạo ở đây như khi chạy demo thật
-        var doctor = createUser("DOCTOR");
-        var technician = createUser("TECHNICIAN");
         seeder.run(true);
+        String doctors = "(SELECT id FROM users WHERE role = 'DOCTOR')";
+        String technicians = "(SELECT id FROM users WHERE role = 'TECHNICIAN')";
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM medical_records WHERE advice IS NULL OR advice = ''", Long.class)).isZero();
-        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM medical_records WHERE doctor_name <> ? OR recorded_by <> ?", Long.class,
-                doctor.getFullName(), doctor.getId())).isZero();
-        // Lượt khám đã có phiếu kết quả: đủ khám sơ bộ, chỉ định, báo cáo của kỹ thuật viên
+        // Phiếu do bác sĩ lập, tên bác sĩ trên phiếu là tên người lập
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM medical_records r WHERE NOT EXISTS (SELECT 1 FROM users u WHERE "
+                + "u.id = r.recorded_by AND u.role = 'DOCTOR' AND u.full_name COLLATE utf8mb4_0900_ai_ci = r.doctor_name COLLATE "
+                + "utf8mb4_0900_ai_ci)", Long.class)).isZero();
+        // Mọi lượt có phiếu kết quả đều đã khám sơ bộ đủ mục bắt buộc
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM medical_records r JOIN checkins c ON c.id = r.checkin_id "
-                + "WHERE c.technician_id <> ? OR c.technician_id IS NULL OR c.doctor_id IS NULL OR c.symptoms IS NULL "
-                + "OR c.prelim_pulse IS NULL OR c.prelim_blood_pressure IS NULL OR c.prelim_diagnosis IS NULL OR c.treatment_order IS NULL "
-                + "OR c.treatment_kinds IS NULL", Long.class, technician.getId())).isZero();
-        // Người đang ở chỗ điều trị: đủ các mục khám bắt buộc
-        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM checkins WHERE status = 'IN_ROOM' AND (doctor_id IS NULL OR symptoms IS NULL "
-                + "OR prelim_pulse IS NULL OR prelim_blood_pressure IS NULL OR prelim_diagnosis IS NULL OR treatment_order IS NULL)",
+                + "WHERE c.doctor_id IS NULL OR c.symptoms IS NULL OR c.prelim_pulse IS NULL OR c.prelim_blood_pressure IS NULL "
+                + "OR c.prelim_diagnosis IS NULL", Long.class)).isZero();
+        // Lượt có chỉ định điều trị: đủ nội dung chỉ định và kỹ thuật viên; lượt kết luận thẳng thì không có kỹ thuật viên
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM medical_records r JOIN checkins c ON c.id = r.checkin_id "
+                + "WHERE c.treatment_kinds IS NOT NULL AND (c.treatment_order IS NULL OR c.technician_id IS NULL OR c.technician_id NOT IN "
+                + technicians + ")", Long.class)).isZero();
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM medical_records r JOIN checkins c ON c.id = r.checkin_id "
+                + "WHERE c.treatment_kinds IS NULL AND c.technician_id IS NOT NULL", Long.class)).isZero();
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM medical_records r JOIN checkins c ON c.id = r.checkin_id "
+                + "WHERE c.treatment_kinds IS NULL", Long.class)).isPositive();
+        // Người đang điều trị, chờ điều trị, chờ kết luận: đủ mục khám bắt buộc và có kỹ thuật viên
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM checkins WHERE status IN ('WAITING_TREATMENT', 'IN_ROOM', 'WAITING_CONCLUSION') "
+                + "AND (doctor_id IS NULL OR symptoms IS NULL OR prelim_pulse IS NULL OR prelim_blood_pressure IS NULL OR prelim_diagnosis IS NULL "
+                + "OR treatment_order IS NULL OR technician_id NOT IN " + technicians + ")", Long.class)).isZero();
+        // Tiền sử chỉ gồm tên mục bác sĩ tích ở form, không có ghi chú chi tiết (form không có ô nhập chi tiết)
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM medical_records WHERE medical_history LIKE '%:%'", Long.class)).isZero();
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM checkins WHERE medical_history LIKE '%:%'", Long.class)).isZero();
+        // Màn kết luận hiện lại tiền sử bác sĩ ghi lúc khám sơ bộ
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM checkins WHERE status IN ('WAITING_TREATMENT', 'IN_ROOM', 'WAITING_CONCLUSION') "
+                + "AND (medical_history IS NULL OR medical_history = '')", Long.class)).isZero();
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM checkins WHERE status = 'WAITING_CONCLUSION' AND (treated_at IS NULL "
+                + "OR seat_no IS NOT NULL)", Long.class)).isZero();
+        // Lễ tân giao bác sĩ lúc check-in: người đang chờ hoặc đang khám đều có bác sĩ
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM checkins WHERE status IN ('WAITING', 'EXAMINING') AND (doctor_id IS NULL "
+                + "OR doctor_id NOT IN " + doctors + ")", Long.class)).isZero();
+        // Mỗi bước của lượt khám hôm nay đều có người; mỗi bác sĩ đang khám nhiều nhất một người
+        for (String stage : List.of("WAITING", "EXAMINING", "WAITING_TREATMENT", "IN_ROOM", "WAITING_CONCLUSION", "COMPLETED")) {
+            assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM checkins WHERE status = ? AND visit_date = ?", Long.class, stage,
+                    java.time.LocalDate.now(vn.chuctu.clinic.common.VnTime.ZONE))).as(stage).isPositive();
+        }
+        assertThat(jdbc.queryForList("SELECT doctor_id FROM checkins WHERE status = 'EXAMINING' GROUP BY doctor_id HAVING COUNT(*) > 1"))
+                .isEmpty();
+        // Phiếu trong ngày: phiếu đang ở bước khám nào thì trạng thái phiếu khớp bước đó
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM checkins c JOIN appointments a ON a.id = c.appointment_id WHERE "
+                + "(c.status = 'WAITING' AND a.status <> 'CHECKED_IN') OR (c.status = 'COMPLETED' AND a.status <> 'COMPLETED') OR "
+                + "(c.status IN ('EXAMINING', 'WAITING_TREATMENT', 'IN_ROOM', 'WAITING_CONCLUSION') AND a.status <> 'IN_PROGRESS')",
                 Long.class)).isZero();
-        // Lễ tân giao bác sĩ, bác sĩ giao kỹ thuật viên: người đang chờ khám có bác sĩ, người ở chỗ điều trị có kỹ thuật viên
-        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM checkins WHERE status = 'WAITING' AND (doctor_id IS NULL OR doctor_id <> ?)",
-                Long.class, doctor.getId())).isZero();
-        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM checkins WHERE status = 'IN_ROOM' AND (technician_id IS NULL OR technician_id <> ?)",
-                Long.class, technician.getId())).isZero();
-        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM checkins WHERE status = 'WAITING'", Long.class)).isEqualTo(6);
+        // Có phiếu kết quả đã sửa, phiếu tự huỷ vì không đến, phiếu đổi giờ, tài khoản nhân viên đã khoá
+        assertThat(count("medical_record_edits")).isPositive();
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM appointments WHERE cancel_reason = ? AND cancelled_by IS NULL", Long.class,
+                vn.chuctu.clinic.appointment.AppointmentService.NO_SHOW_REASON)).isPositive();
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM appointments WHERE rescheduled_from_id IS NOT NULL", Long.class)).isEqualTo(1);
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM users WHERE is_active = 0 AND role <> 'USER'", Long.class)).isEqualTo(1);
+        // Mỗi hồ sơ nhiều nhất một phiếu còn hiệu lực mỗi ngày
+        assertThat(jdbc.queryForList("SELECT patient_id, slot_date FROM appointments WHERE status <> 'CANCELLED' "
+                + "GROUP BY patient_id, slot_date HAVING COUNT(*) > 1")).isEmpty();
+        // Tài khoản mẫu 0987654321: 4 hồ sơ, đủ trạng thái phiếu người dùng thấy
+        assertThat(jdbc.queryForList("SELECT DISTINCT a.status FROM appointments a JOIN users u ON u.id = a.user_id WHERE u.phone = '0987654321'",
+                String.class)).contains("BOOKED", "CHECKED_IN", "COMPLETED", "CANCELLED");
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM patients p JOIN users u ON u.id = p.user_id WHERE u.phone = '0987654321'",
+                Long.class)).isEqualTo(4);
     }
 }

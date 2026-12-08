@@ -97,7 +97,7 @@ Chỉ có khi chạy ở máy (không phải production). Đổi được bằng
 | --- | --- | --- | --- |
 | Admin | `/noi-bo/dang-nhap` | `admin@chuctu.vn` hoặc `0900000001` | `ChucTu@2026` |
 | Tiếp tân | `/noi-bo/dang-nhap` | `letan@chuctu.vn` hoặc `0900000002` | `ChucTu@2026` |
-| Người dùng | `/dang-nhap` | Số `0912345678` (chỉ có ở chế độ demo) hoặc tự đăng ký | Không dùng mật khẩu |
+| Người dùng | `/dang-nhap` | Số `0987654321` (chỉ có ở chế độ demo) hoặc tự đăng ký | Không dùng mật khẩu |
 
 Người dùng đăng nhập bằng số điện thoại và mã 6 số. Khi `SMS_PROVIDER=console`, mã hiện ngay trên màn hình nhập mã và trong log server.
 
@@ -112,6 +112,9 @@ Muốn có sẵn dữ liệu để thử (bệnh nhân, lịch hẹn, hàng đ�
 ```
 
 - Dùng database riêng `chuctu_demo`. **Mỗi lần khởi động, database này bị xoá và tạo lại.**
+- Có sẵn: hơn 70 hồ sơ bệnh nhân, lịch sử khám 2 tháng, lượt khám hôm nay ở đủ 6 bước (chờ khám, đang khám, chờ điều trị, đang điều trị, chờ kết luận, đã hoàn thành), phiếu kết quả đã sửa, phiếu đổi giờ, phiếu tự huỷ vì không đến, hồ sơ bị khoá.
+- Thêm nhân viên mẫu (mật khẩu `ChucTu@2026`): bác sĩ `bacsi2@chuctu.vn`, kỹ thuật viên `ktv2@chuctu.vn`, tiếp tân `letan2@chuctu.vn`, và `nghiviec@chuctu.vn` là tài khoản đã khoá.
+- Tài khoản người dùng `0987654321` (số thử nghiệm của Firebase, mã `123456`) có 4 hồ sơ (bản thân, vợ, con, cha đã khoá) và phiếu ở mọi trạng thái.
 - Database `chuctu` không bị đụng tới.
 - Bị từ chối khi `NODE_ENV=production`.
 

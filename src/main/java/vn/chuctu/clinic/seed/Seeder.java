@@ -129,6 +129,15 @@ public class Seeder {
 
     private static final String AUTHOR_NAME = "Phòng khám Chúc Từ";
 
+    private record DemoStaff(String phone, String email, String fullName, String role, boolean active) {}
+
+    /** Nhân viên thêm ở chế độ demo, mật khẩu mẫu như tài khoản nội bộ khác. */
+    private static final List<DemoStaff> DEMO_STAFF = List.of(
+            new DemoStaff("0900000005", "bacsi2@chuctu.vn", "Lê Minh Tuấn", "DOCTOR", true),
+            new DemoStaff("0900000006", "ktv2@chuctu.vn", "Võ Văn Kỳ", "TECHNICIAN", true),
+            new DemoStaff("0900000007", "letan2@chuctu.vn", "Ngô Thị Lan", "RECEPTIONIST", true),
+            new DemoStaff("0900000008", "nghiviec@chuctu.vn", "Đặng Văn Hùng", "RECEPTIONIST", false));
+
     private final AppProperties config;
     private final UserRepository users;
     private final AuthService auth;
@@ -166,7 +175,7 @@ public class Seeder {
                 (receptionist != null ? ", Tiếp tân: " + login(settings.seedReceptionist) : "")
                         + (doctor != null ? ", Bác sĩ: " + login(settings.seedDoctor) : "")
                         + (technician != null ? ", Kỹ thuật viên: " + login(settings.seedTechnician) : ""),
-                demo ? ". Người dùng mẫu: 0912345678." : ".");
+                demo ? ". Người dùng mẫu: " + DemoClinic.MAIN_PHONE + "." : ".");
         return new SeedResult(admin, receptionist, jdbc.queryForObject("SELECT COUNT(*) FROM patients", Long.class));
     }
 
@@ -231,7 +240,7 @@ public class Seeder {
     }
 
     private void seedDemo(User admin, User receptionist) {
-        if (users.existsByPhone("0912345678")) return;
+        if (users.existsByPhone(DemoClinic.MAIN_PHONE)) return;
         LocalDate today = vn.chuctu.clinic.common.VnTime.today(clock.instant());
         for (DemoPost p : DEMO_POSTS) {
             insertPost(null, p.title(), p.category(), p.summary(), p.content(), admin.getId(), AUTHOR_NAME, "PUBLISHED",
@@ -240,21 +249,19 @@ public class Seeder {
         insertPost(null, "Bản nháp: Buổi khám thiện nguyện trong phường", "TIN_TUC", "Bài viết đang soạn, chưa đăng.", "",
                 admin.getId(), admin.getFullName(), "DRAFT", null);
 
-        User user = new User();
-        user.setPhone("0912345678");
-        user.setFullName("Nguyễn Thị Hoa");
-        user.setDob(LocalDate.of(1958, 3, 12));
-        user.setGender("NU");
-        user.setAddress("Phường 25, Quận Bình Thạnh, TP. Hồ Chí Minh");
-        user.setRole("USER");
-        user = users.save(user);
-        var self = patientService.createPatient(new PatientInput(user.getFullName(), user.getDob(), null, "NU", user.getPhone(),
-                user.getAddress(), null, null), user.getId(), "BAN_THAN", user.getId());
-        var husband = patientService.createPatient(new PatientInput("Trần Văn Bình", LocalDate.of(1955, 8, 20), null, "NAM",
-                "0912345678", null, null, null), user.getId(), "VO_CHONG", user.getId());
-
-        demoClinic.appointment(self, user, user, today.plusDays(2), "09:00", "CHAM_CUU", "ONLINE");
-        demoClinic.appointment(husband, user, user, today, "14:00", "VAT_LY_TRI_LIEU", "ONLINE");
+        // Thêm nhân viên mẫu: bác sĩ, kỹ thuật viên, tiếp tân thứ hai và một tài khoản đã khoá (nghỉ việc)
+        for (DemoStaff st : DEMO_STAFF) {
+            if (users.existsByPhone(st.phone())) continue;
+            User u = new User();
+            u.setPhone(st.phone());
+            u.setEmail(st.email());
+            u.setFullName(st.fullName());
+            u.setRole(st.role());
+            u.setPasswordHash(auth.hashPassword(AppProperties.SAMPLE_STAFF_PASSWORD));
+            u.setMustChangePassword(false);
+            u.setActive(st.active());
+            users.save(u);
+        }
 
         // Vài bệnh nhân đến trực tiếp trong ngày cho màn Lịch trong ngày và Hàng đợi
         Object[][] walkIns = {
