@@ -24,6 +24,7 @@ import vn.chuctu.clinic.common.Body.Rule;
 import vn.chuctu.clinic.common.Errors;
 import vn.chuctu.clinic.common.Rules;
 import vn.chuctu.clinic.common.VnTime;
+import vn.chuctu.clinic.patient.PatientForms;
 import vn.chuctu.clinic.security.CurrentUser;
 import vn.chuctu.clinic.security.SessionService;
 
@@ -91,7 +92,7 @@ public class AuthController {
         var dob = body.requiredDate("dob");
         if (dob != null && !dob.isBefore(VnTime.today(clock.instant()))) body.fail("dob", "Ngày sinh phải trước hôm nay.");
         String gender = body.requiredEnum("gender", GENDERS, "Cô chú vui lòng chọn giới tính.");
-        String address = body.optionalText("address", 300).get();
+        String address = PatientForms.requiredAddress(body);
         // Email không bắt buộc: bỏ trống (hoặc không gửi) là không có email
         String email = body.clearableString("email", s -> Body.jsTrim(s).toLowerCase(Locale.ROOT),
                 s -> Body.isEmail(s) ? Body.tooLongEmail(s) : "Email chưa đúng, ví dụ ten@email.com.").get();

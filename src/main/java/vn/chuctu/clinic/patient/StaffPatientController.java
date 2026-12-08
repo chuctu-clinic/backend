@@ -6,6 +6,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -76,10 +77,41 @@ public class StaffPatientController {
     ResponseEntity<Map<String, Object>> create(@RequestBody(required = false) JsonNode json) {
         Body body = Body.of(json);
         PatientData data = PatientForms.staffCreate(body, today());
-        JsonNode confirm = body.node("confirmDuplicate");
-        boolean confirmDuplicate = confirm != null && confirm.isBoolean() && confirm.booleanValue();
-        Patient patient = patients.staffCreatePatient(data, currentUser.require(), confirmDuplicate);
-        return ResponseEntity.status(HttpStatus.CREATED).body(Map.of("patient", patients.toPublic(patient)));
+        boolean confirmDuplicate = isTrue(body.node("confirmDuplicate"));
+        PatientService.CreateResult result;
+        try {
+            result = patients.staffCreatePatient(data, currentUser.require(), confirmDuplicate);
+        } catch (DataIntegrityViolationException e) {
+            throw accountRaced();
+        }
+        return ResponseEntity.status(HttpStatus.CREATED).body(withAccount(result));
+    }
+
+    /** Tạo hoặc gắn tài khoản website cho hồ sơ chưa thuộc tài khoản nào. */
+    @PostMapping("/{id}/account")
+    Map<String, Object> linkAccount(@PathVariable long id, @RequestBody(required = false) JsonNode json) {
+        String relationship = PatientForms.linkAccount(Body.of(json));
+        try {
+            return withAccount(patients.linkAccount(id, relationship));
+        } catch (DataIntegrityViolationException e) {
+            throw accountRaced();
+        }
+    }
+
+    private static boolean isTrue(JsonNode node) {
+        return node != null && node.isBoolean() && node.booleanValue();
+    }
+
+    private Map<String, Object> withAccount(PatientService.CreateResult result) {
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("patient", patients.toPublic(result.patient()));
+        out.put("account", result.account());
+        return out;
+    }
+
+    /** Người khác vừa lập tài khoản cùng số điện thoại (bệnh nhân tự đăng ký, quầy khác) trong lúc tiếp tân tạo tài khoản. */
+    private static RuntimeException accountRaced() {
+        return Errors.conflict("Số điện thoại này vừa được dùng để tạo tài khoản. Cô chú thử lại.", "PHONE_TAKEN");
     }
 
     @GetMapping("/{id}")

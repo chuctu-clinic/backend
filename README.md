@@ -331,6 +331,9 @@ Mọi quy tắc đều được kiểm tra ở server. Giao diện ẩn hay hi�
 **Tài khoản**
 - Khoá tài khoản hay đổi vai trò có hiệu lực ngay.
 - Nhân viên dùng mật khẩu tạm phải đổi mật khẩu trước khi làm việc.
+- Tạo hồ sơ là tạo tài khoản và ngược lại. Đăng ký trên website, tiếp tân tạo hồ sơ tại quầy và Admin tạo tài khoản Người dùng đều bắt buộc cùng các ô: họ tên, số điện thoại, ngày sinh, giới tính, địa chỉ (email không bắt buộc). Tài khoản luôn có sẵn hồ sơ "Bản thân" đủ thông tin; bệnh nhân đăng nhập bằng số điện thoại và mã xác nhận để xem phiếu khám và kết quả khám.
+- Tiếp tân tạo hồ sơ với số đã có tài khoản: tài khoản chưa có hồ sơ "Bản thân" thì hồ sơ thành hồ sơ "Bản thân"; đã có thì tiếp tân chọn quan hệ để thêm hồ sơ làm người nhà của tài khoản đó (tối đa 10 hồ sơ). Số của tài khoản nội bộ thì không tạo được.
+- Hồ sơ chưa thuộc tài khoản nào: tiếp tân gắn vào tài khoản của số điện thoại trong hồ sơ, làm "Bản thân" (tạo tài khoản nếu chưa có) hoặc làm người nhà của tài khoản có sẵn. Bệnh nhân tự đăng ký trên website thì không tự nối hồ sơ cũ.
 
 **Mã số**
 - Mã bệnh nhân dạng `CT-BN-26-0001`, mã phiếu khám dạng `CT-PK-26-2010-001`.

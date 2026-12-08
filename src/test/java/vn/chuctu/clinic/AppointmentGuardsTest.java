@@ -104,7 +104,7 @@ class AppointmentGuardsTest extends IntegrationTest {
     @DisplayName("[java] đặt hộ kèm check-in ngay cho ngày khác hôm nay bị từ chối WRONG_DAY, không để lại phiếu")
     void datHoCheckInNgayKhacHomNay() {
         var staff = client().staff();
-        String patientId = staff.post("/api/staff/patients", body("fullName", "Khách Ngày Mai", "birthYear", 1960, "phone", "0915666001"))
+        String patientId = staff.post("/api/staff/patients", body("fullName", "Khách Ngày Mai", "dob", "1960-01-01", "gender", "NU", "address", "Hà Nội", "phone", "0915666001"))
                 .expectStatus(201).json().at("/patient/id").asString();
         var res = staff.post("/api/staff/appointments", body("patientId", patientId, "serviceType", "CHAM_CUU",
                 "slotDate", BookingTest.futureDate(1), "slotStart", "09:00", "checkInNow", true)).expectStatus(409).json();

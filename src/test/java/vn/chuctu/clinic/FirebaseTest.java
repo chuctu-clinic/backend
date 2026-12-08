@@ -19,7 +19,7 @@ class FirebaseTest extends IntegrationTest {
     @MockitoSpyBean SmsGateway sms;
 
     private static final Map<String, Object> FORM =
-            Map.of("fullName", "Lê Thị Firebase", "phone", "0911000077", "dob", "1960-02-03", "gender", "NU");
+            Map.of("fullName", "Lê Thị Firebase", "phone", "0911000077", "dob", "1960-02-03", "gender", "NU", "address", "Bình Thạnh");
 
     @BeforeEach
     void firebaseMode() {

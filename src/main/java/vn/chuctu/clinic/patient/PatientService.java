@@ -40,6 +40,13 @@ public class PatientService {
     /** Kết quả người dùng sửa hồ sơ: user có giá trị khi đó là hồ sơ chính chủ nên tài khoản đổi theo. */
     public record OwnProfileUpdate(Patient patient, User user) {}
 
+    /** Tài khoản website của hồ sơ sau khi tiếp tân tạo/gắn: vừa tạo tài khoản, hoặc gắn vào tài khoản có sẵn. */
+    public static final String CREATED = "CREATED";
+    public static final String LINKED = "LINKED";
+
+    /** Hồ sơ cùng việc đã làm với tài khoản website (CREATED hoặc LINKED). */
+    public record CreateResult(Patient patient, String account) {}
+
     /** Một trang kết quả tìm hồ sơ. */
     public record PatientPage(List<Patient> items, long total) {}
 
@@ -331,25 +338,127 @@ public class PatientService {
                 : patients.findTop10ByPhoneAndIdNotOrderByIdAsc(phone, excludeId);
     }
 
-    /** Tiếp tân tạo hồ sơ: cảnh báo trùng số điện thoại trước khi lưu (BR.25, BR.35). */
+    /**
+     * Tiếp tân tạo hồ sơ: tạo hồ sơ là tạo luôn tài khoản website, cùng các ô bắt buộc như lúc đăng ký (BR.25, BR.35).
+     * <ul>
+     *   <li>Số chưa có tài khoản: tạo tài khoản USER từ thông tin hồ sơ, hồ sơ là Bản thân (CREATED). Đã có hồ sơ nào dùng
+     *       số này (kể cả hồ sơ người nhà trong tài khoản khác) thì cảnh báo DUPLICATE_PHONE trước, tiếp tân xác nhận mới tạo.
+     *   <li>Số là tài khoản người dùng chưa có hồ sơ chính chủ: hồ sơ thành hồ sơ chính chủ của tài khoản đó (LINKED).
+     *   <li>Số là tài khoản người dùng đã có hồ sơ chính chủ (bệnh nhân khai số của người nhà): thêm hồ sơ làm người nhà của
+     *       tài khoản đó với quan hệ tiếp tân chọn (LINKED); chưa chọn thì báo PHONE_HAS_ACCOUNT để chọn.
+     *   <li>Số của tài khoản nội bộ: từ chối.
+     * </ul>
+     */
     @Transactional
-    public Patient staffCreatePatient(PatientData data, User staff, boolean confirmDuplicate) {
+    public CreateResult staffCreatePatient(PatientData data, User staff, boolean confirmDuplicate) {
+        String phone = data.phone().get();
+        String relationship = data.relationship().get();
+        User account = users.findByPhone(phone).orElse(null);
+        if (account != null) {
+            if (!"USER".equals(account.getRole())) throw staffPhone();
+            if (!hasOwnSelfProfile(account.getId())) {
+                Patient linked = createPatient(input(data), account.getId(), SELF, staff.getId());
+                syncSelfProfile(account);
+                return new CreateResult(linked, LINKED);
+            }
+            if (relationship == null) {
+                throw Errors.conflict("Số điện thoại này đã có tài khoản của " + account.getFullName()
+                        + ". Chọn quan hệ để thêm hồ sơ làm người nhà của tài khoản đó.", "PHONE_HAS_ACCOUNT",
+                        Map.of("accountName", account.getFullName()));
+            }
+            if (SELF.equals(relationship)) throw selfExists();
+            assertRoomForProfile(account);
+            return new CreateResult(createPatient(input(data), account.getId(), relationship, staff.getId()), LINKED);
+        }
         if (!confirmDuplicate) {
-            List<Patient> duplicates = findDuplicatesByPhone(data.phone().get(), null);
+            List<Patient> duplicates = findDuplicatesByPhone(phone, null);
             if (!duplicates.isEmpty()) {
                 throw Errors.conflict("Đã có hồ sơ dùng số điện thoại này. Kiểm tra lại trước khi tạo hồ sơ mới.", "DUPLICATE_PHONE",
                         Map.of("duplicates", duplicates.stream().map(this::toPublic).collect(Collectors.toList())));
             }
         }
-        // Số này là tài khoản người dùng chưa có hồ sơ chính chủ: hồ sơ mới thành hồ sơ chính chủ của tài khoản đó,
-        // để người dùng thấy phiếu khám và kết quả trên website (không tạo hồ sơ mồ côi)
-        User owner = accountWithoutSelfProfile(data.phone().get());
-        if (owner != null) {
-            Patient linked = createPatient(input(data), owner.getId(), SELF, staff.getId());
-            syncSelfProfile(owner);
-            return linked;
+        String email = data.email().get();
+        if (email != null && !email.isEmpty() && users.findByEmail(email).isPresent()) {
+            throw Errors.conflict("Email này đã dùng cho tài khoản khác.", "EMAIL_TAKEN",
+                    Map.of("fields", Map.of("email", "Email này đã dùng cho tài khoản khác.")));
         }
-        return createPatient(input(data), null, null, staff.getId());
+        PatientInput in = input(data);
+        User created = createAccountFromProfile(phone, in, email);
+        return new CreateResult(createPatient(in, created.getId(), SELF, staff.getId()), CREATED);
+    }
+
+    private static RuntimeException staffPhone() {
+        return Errors.conflict("Số điện thoại này là tài khoản nội bộ, không dùng làm tài khoản bệnh nhân được.", "STAFF_PHONE");
+    }
+
+    private static RuntimeException selfExists() {
+        return Errors.conflict("Tài khoản của số này đã có hồ sơ chính chủ. Chọn quan hệ người nhà để gắn hồ sơ vào tài khoản đó.",
+                "SELF_EXISTS");
+    }
+
+    /** Tài khoản còn chỗ thêm hồ sơ người nhà (tối đa Rules.MAX_PROFILES_PER_ACCOUNT). */
+    private void assertRoomForProfile(User account) {
+        if (patients.countByUserId(account.getId()) >= Rules.MAX_PROFILES_PER_ACCOUNT) {
+            throw Errors.badRequest("Tài khoản này đã có đủ " + Rules.MAX_PROFILES_PER_ACCOUNT + " hồ sơ khám.", null, "PROFILE_LIMIT");
+        }
+    }
+
+    /**
+     * Tiếp tân gắn hồ sơ chưa thuộc tài khoản nào vào tài khoản của số điện thoại trong hồ sơ, sau khi đã đối chiếu với bệnh
+     * nhân tại quầy. BAN_THAN: tạo tài khoản nếu số chưa có, hoặc gắn vào tài khoản chưa có hồ sơ chính chủ (tài khoản lấy
+     * thông tin theo hồ sơ). Quan hệ người nhà: tài khoản phải có sẵn, hồ sơ và tài khoản giữ nguyên thông tin.
+     */
+    @Transactional
+    public CreateResult linkAccount(long patientId, String relationship) {
+        Patient patient = getPatient(patientId);
+        if (patient.isLocked()) throw Errors.forbidden("Hồ sơ đang bị khoá nên không sửa được thông tin.");
+        if (patient.getUserId() != null) throw Errors.conflict("Hồ sơ này đã thuộc một tài khoản.", "ALREADY_LINKED");
+        String phone = patient.getPhone();
+        if (phone == null || phone.isEmpty()) {
+            throw Errors.badRequest("Hồ sơ chưa có số điện thoại nên không gắn được tài khoản.", null, "NO_PHONE");
+        }
+        User account = users.findByPhone(phone).orElse(null);
+        if (account != null && !"USER".equals(account.getRole())) {
+            throw staffPhone();
+        }
+        if (SELF.equals(relationship)) {
+            String result = LINKED;
+            if (account == null) {
+                account = createAccountFromProfile(phone, new PatientInput(patient.getFullName(), patient.getDob(),
+                        patient.getBirthYear(), patient.getGender(), phone, patient.getAddress(), null, null), null);
+                result = CREATED;
+            } else if (hasOwnSelfProfile(account.getId())) {
+                throw selfExists();
+            }
+            patient.setUserId(account.getId());
+            patient.setRelationship(SELF);
+            patient = patients.saveAndFlush(patient);
+            if (LINKED.equals(result)) syncAccount(patient);
+            return new CreateResult(patient, result);
+        }
+        if (account == null) {
+            throw Errors.conflict("Số điện thoại này chưa có tài khoản. Chọn \"Chính bệnh nhân\" để tạo tài khoản cho bệnh nhân.", "NO_ACCOUNT");
+        }
+        assertRoomForProfile(account);
+        patient.setUserId(account.getId());
+        patient.setRelationship(relationship);
+        return new CreateResult(patients.saveAndFlush(patient), LINKED);
+    }
+
+    /**
+     * Tài khoản người dùng lập tại quầy, lấy thông tin từ hồ sơ (hồ sơ cũ chỉ có năm sinh thì để trống ngày sinh). Email có thì
+     * dùng cho tài khoản, nơi gọi đã kiểm không trùng. Bệnh nhân đăng nhập bằng số điện thoại và mã xác nhận.
+     */
+    private User createAccountFromProfile(String phone, PatientInput in, String email) {
+        User user = new User();
+        user.setPhone(phone);
+        user.setFullName(in.fullName());
+        user.setDob(in.dob());
+        user.setGender(in.gender());
+        user.setAddress(in.address());
+        user.setEmail(email == null || email.isEmpty() ? null : email);
+        user.setRole("USER");
+        return users.saveAndFlush(user);
     }
 
     /** Tài khoản người dùng dùng số này mà chưa có hồ sơ chính chủ; null nếu không có. */

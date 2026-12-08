@@ -55,22 +55,24 @@ class AccountSelfProfileTest extends IntegrationTest {
     }
 
     @Test
-    @DisplayName("[java] đổi sang Người dùng mà đã có hồ sơ tiếp tân tạo cùng số thì nối hồ sơ đó, giữ mã bệnh nhân")
+    @DisplayName("[java] đổi sang Người dùng mà đã có hồ sơ cũ cùng số chưa thuộc tài khoản nào thì nối hồ sơ đó, giữ mã bệnh nhân")
     void doiSangNguoiDungNoiHoSoCu() {
         var admin = admin();
-        var staff = client().staff();
         long id = newReceptionist(admin, "0920000102");
-        var created = staff.post("/api/staff/patients", body("fullName", "Lễ Tân Cũ", "birthYear", "1980", "phone", "0920000102"))
-                .expectStatus(201).json().get("patient");
-        long orphanId = Long.parseLong(created.get("id").stringValue());
-        assertThat(created.get("userId").isNull()).isTrue();
+        // Hồ sơ cũ chưa thuộc tài khoản nào (dữ liệu trước khi tạo hồ sơ tại quầy đi kèm tài khoản)
+        Patient orphan = new Patient();
+        orphan.setPatientCode("CT-BN-TEST-1");
+        orphan.setFullName("Lễ Tân Cũ");
+        orphan.setPhone("0920000102");
+        orphan.setBirthYear(1980);
+        long orphanId = patients.save(orphan).getId();
 
         admin.put("/api/admin/accounts/" + id + "/role", body("role", "USER")).expectStatus(200);
 
         Patient linked = patients.findById(orphanId).orElseThrow();
         assertThat(linked.getUserId()).isEqualTo(id);
         assertThat(linked.getRelationship()).isEqualTo("BAN_THAN");
-        assertThat(linked.getPatientCode()).isEqualTo(created.get("patientCode").stringValue());
+        assertThat(linked.getPatientCode()).isEqualTo("CT-BN-TEST-1");
         assertThat(selfProfiles(id)).isEqualTo(1);
     }
 
@@ -82,7 +84,7 @@ class AccountSelfProfileTest extends IntegrationTest {
         // Dữ liệu cũ: tài khoản người dùng bị mất hồ sơ chính chủ
         jdbc.update("DELETE FROM patients WHERE user_id = ?", userId);
 
-        var created = client().staff().post("/api/staff/patients", body("fullName", "Người Dùng Thử", "birthYear", "1960", "phone", "0911000001"))
+        var created = client().staff().post("/api/staff/patients", body("fullName", "Người Dùng Thử", "dob", "1960-01-01", "gender", "NU", "address", "Hà Nội", "phone", "0911000001"))
                 .expectStatus(201).json().get("patient");
 
         assertThat(created.get("userId").stringValue()).isEqualTo(String.valueOf(userId));
@@ -93,12 +95,12 @@ class AccountSelfProfileTest extends IntegrationTest {
     }
 
     @Test
-    @DisplayName("[java] số của tài khoản nội bộ thì hồ sơ tiếp tân tạo không gắn tài khoản")
+    @DisplayName("[java] số của tài khoản nội bộ thì tiếp tân không tạo được hồ sơ")
     void soTaiKhoanNoiBoKhongNoi() {
         var admin = admin();
         newReceptionist(admin, "0920000103");
-        var created = client().staff().post("/api/staff/patients", body("fullName", "Người Khác", "birthYear", "1970", "phone", "0920000103"))
-                .expectStatus(201).json().get("patient");
-        assertThat(created.get("userId").isNull()).isTrue();
+        var res = client().staff().post("/api/staff/patients", body("fullName", "Người Khác", "dob", "1970-01-01", "gender", "NU", "address", "Hà Nội", "phone", "0920000103"))
+                .expectStatus(409);
+        assertThat(res.json().get("error").get("code").stringValue()).isEqualTo("STAFF_PHONE");
     }
 }

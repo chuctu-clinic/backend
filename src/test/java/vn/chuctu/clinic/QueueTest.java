@@ -625,14 +625,14 @@ class QueueTest extends IntegrationTest {
         var staff = client().staff();
         autoInvite(staff, false);
         clock.set(at("10:00"));
-        long patientId = Long.parseLong(staff.post("/api/staff/patients", body("fullName", "Khách tại quầy", "birthYear", 1960, "phone", "0915555001"))
+        long patientId = Long.parseLong(staff.post("/api/staff/patients", body("fullName", "Khách tại quầy", "dob", "1960-01-01", "gender", "NU", "address", "Hà Nội", "phone", "0915555001"))
                 .expectStatus(201).json().get("patient").get("id").stringValue());
         var created = staff.post("/api/staff/appointments", body("patientId", String.valueOf(patientId), "serviceType", "CHAM_CUU",
                 "slotDate", todayVn().toString(), "slotStart", "11:00", "checkInNow", true)).expectStatus(201).json();
         assertThat(created.get("appointment").get("status").stringValue()).isEqualTo("CHECKED_IN");
         assertThat(queueState(staff).get("waitingCount").intValue()).isEqualTo(1);
 
-        long other = Long.parseLong(staff.post("/api/staff/patients", body("fullName", "Khách khác", "birthYear", 1961, "phone", "0915555002"))
+        long other = Long.parseLong(staff.post("/api/staff/patients", body("fullName", "Khách khác", "dob", "1961-01-01", "gender", "NU", "address", "Hà Nội", "phone", "0915555002"))
                 .expectStatus(201).json().get("patient").get("id").stringValue());
         businessClock.set(at("16:45"));
         int before = jdbc.queryForObject("SELECT COUNT(*) FROM appointments", Integer.class);

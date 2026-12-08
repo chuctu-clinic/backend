@@ -91,34 +91,36 @@ class StaffPatientTest extends IntegrationTest {
     // ---------- Các route còn lại của hồ sơ bệnh nhân ----------
 
     @Test
-    @DisplayName("[java] tạo hồ sơ tại quầy: bắt buộc họ tên, năm sinh, số điện thoại (BR.25), mã bệnh nhân tăng dần")
+    @DisplayName("[java] tạo hồ sơ tại quầy: bắt buộc họ tên, số điện thoại, ngày sinh, giới tính, địa chỉ; mã bệnh nhân tăng dần")
     void javaTaoHoSoTaiQuay() {
         var staff = client().staff();
         var res = staff.post("/api/staff/patients", body()).expectStatus(400);
         assertThat(fields(res).get("fullName").stringValue()).isEqualTo("Cô chú vui lòng nhập họ và tên.");
         assertThat(fields(res).get("phone").stringValue()).isEqualTo("Cô chú vui lòng nhập số điện thoại.");
-        assertThat(fields(res).get("birthYear").stringValue()).isEqualTo("Vui lòng nhập năm sinh.");
+        assertThat(fields(res).get("dob").stringValue()).isEqualTo("Vui lòng chọn đủ ngày, tháng, năm sinh.");
+        assertThat(fields(res).get("gender").stringValue()).isEqualTo("Cô chú vui lòng chọn giới tính.");
+        assertThat(fields(res).get("address").stringValue()).isEqualTo("Vui lòng nhập địa chỉ.");
 
-        var created = staff.post("/api/staff/patients", body("fullName", "Trần Văn Quầy", "phone", "0916000010", "birthYear", 1948))
+        var created = staff.post("/api/staff/patients", body("fullName", "Trần Văn Quầy", "phone", "0916000010", "dob", "1948-01-01", "gender", "NU", "address", "Hà Nội"))
                 .expectStatus(201).json().get("patient");
         assertThat(created.get("patientCode").stringValue()).matches("^CT-BN-\\d{2}-0001$");
-        assertThat(created.get("birthYear").intValue()).isEqualTo(1948);
-        assertThat(created.get("userId").isNull()).isTrue();
-        assertThat(created.get("relationship").isNull()).isTrue();
-        assertThat(created.get("gender").isNull()).isTrue();
+        assertThat(created.get("dob").stringValue()).startsWith("1948-01-01");
+        assertThat(created.get("userId").isNull()).isFalse();
+        assertThat(created.get("relationship").stringValue()).isEqualTo("BAN_THAN");
+        assertThat(created.get("gender").stringValue()).isEqualTo("NU");
         long creator = jdbc.queryForObject("SELECT created_by FROM patients WHERE id = ?", Long.class, Long.parseLong(created.get("id").stringValue()));
         assertThat(creator).isEqualTo(jdbc.queryForObject("SELECT id FROM users WHERE email = 'letan@chuctu.vn'", Long.class));
-        var second = staff.post("/api/staff/patients", body("fullName", "Trần Văn Hai", "phone", "0916000011", "birthYear", 1949))
+        var second = staff.post("/api/staff/patients", body("fullName", "Trần Văn Hai", "phone", "0916000011", "dob", "1949-01-01", "gender", "NU", "address", "Hà Nội"))
                 .expectStatus(201).json().get("patient");
         assertThat(second.get("patientCode").stringValue()).matches("^CT-BN-\\d{2}-0002$");
     }
 
     @Test
-    @DisplayName("[java] trùng số điện thoại thì báo DUPLICATE_PHONE, xác nhận rồi mới tạo (BR.35)")
+    @DisplayName("[java] trùng số của hồ sơ cũ chưa thuộc tài khoản thì báo DUPLICATE_PHONE, xác nhận rồi mới tạo (BR.35)")
     void javaTrungSoDienThoai() {
         var staff = client().staff();
         newPatient();
-        var form = body("fullName", "Người Trùng Số", "phone", "0916000001", "birthYear", 1950);
+        var form = body("fullName", "Người Trùng Số", "phone", "0916000001", "dob", "1950-01-01", "gender", "NU", "address", "Hà Nội");
         var res = staff.post("/api/staff/patients", form).expectStatus(409);
         assertThat(errorCode(res)).isEqualTo("DUPLICATE_PHONE");
         assertThat(res.json().get("error").get("message").stringValue())
@@ -255,12 +257,12 @@ class StaffPatientTest extends IntegrationTest {
     @Test
     @DisplayName("A19: Bác sĩ xem được danh sách hồ sơ bệnh nhân nhưng không thêm được; kỹ thuật viên vẫn 403")
     void bacSiXemDanhSachBenhNhan() {
-        client().staff().post("/api/staff/patients", body("fullName", "Bệnh Nhân Xem", "birthYear", 1960, "phone", "0915777001"))
+        client().staff().post("/api/staff/patients", body("fullName", "Bệnh Nhân Xem", "dob", "1960-01-01", "gender", "NU", "address", "Hà Nội", "phone", "0915777001"))
                 .expectStatus(201);
         var doctor = loginAs(createUser("DOCTOR"));
         var list = doctor.get("/api/staff/patients?q=0915777001").expectStatus(200).json();
         assertThat(list.get("items").size()).isEqualTo(1);
-        doctor.post("/api/staff/patients", body("fullName", "Bác Sĩ Thêm", "birthYear", 1960, "phone", "0915777002")).expectStatus(403);
+        doctor.post("/api/staff/patients", body("fullName", "Bác Sĩ Thêm", "dob", "1960-01-01", "gender", "NU", "address", "Hà Nội", "phone", "0915777002")).expectStatus(403);
         loginAs(createUser("TECHNICIAN")).get("/api/staff/patients").expectStatus(403);
     }
 }

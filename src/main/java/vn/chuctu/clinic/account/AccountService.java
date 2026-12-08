@@ -148,12 +148,16 @@ public class AccountService {
                 user.setPhone(data.phone());
                 user.setEmail(has(email) ? email : null);
                 user.setFullName(data.fullName());
+                user.setDob(data.dob());
+                user.setGender(data.gender());
+                user.setAddress(data.address());
                 user.setRole(data.role());
                 user.setPasswordHash(hash);
                 user.setMustChangePassword(internal);
                 user = users.save(user);
                 if ("USER".equals(user.getRole())) {
-                    patients.createPatient(new PatientInput(user.getFullName(), null, null, null, user.getPhone(), null, null, null),
+                    patients.createPatient(new PatientInput(user.getFullName(), user.getDob(), null, user.getGender(), user.getPhone(),
+                            user.getAddress(), null, null),
                             user.getId(), "BAN_THAN", user.getId());
                 }
                 return user;

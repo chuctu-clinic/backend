@@ -42,7 +42,7 @@ class BookingConcurrencyTest extends IntegrationTest {
 
     private long newPatient() {
         String phone = "0916" + String.format("%06d", ++phoneSeq);
-        return Long.parseLong(staffClient.post("/api/staff/patients", body("fullName", "Bệnh nhân " + phoneSeq, "birthYear", 1960,
+        return Long.parseLong(staffClient.post("/api/staff/patients", body("fullName", "Bệnh nhân " + phoneSeq, "dob", "1960-01-01", "gender", "NU", "address", "Hà Nội",
                 "phone", phone)).expectStatus(201).json().get("patient").get("id").stringValue());
     }
 

@@ -424,13 +424,22 @@ class ProfilesTest extends IntegrationTest {
         return copy;
     }
 
-    // ---------- Hồ sơ chính chủ thiếu thông tin (tài khoản do Admin tạo) ----------
+    // ---------- Hồ sơ chính chủ thiếu thông tin (dữ liệu cũ) ----------
+
+    /** Tài khoản Admin tạo rồi xoá ngày sinh, giới tính, địa chỉ như dữ liệu trước khi bắt buộc đủ trường. */
+    private JsonNode incompleteAccount(String fullName, String phone) {
+        var account = client().staff("admin@chuctu.vn").post("/api/admin/accounts", body("fullName", fullName, "phone", phone, "role", "USER",
+                "dob", "1970-01-01", "gender", "NAM", "address", "Bình Thạnh")).expectStatus(201).json().get("account");
+        long id = Long.parseLong(account.get("id").stringValue());
+        jdbc.update("UPDATE users SET dob = NULL, gender = NULL, address = NULL WHERE id = ?", id);
+        jdbc.update("UPDATE patients SET dob = NULL, birth_year = NULL, gender = NULL, address = NULL WHERE user_id = ?", id);
+        return account;
+    }
 
     @Test
     @DisplayName("phải bổ sung ngày sinh, giới tính, địa chỉ rồi mới đặt được lịch")
     void phaiBoSungThongTinRoiMoiDatLich() {
-        var admin = client().staff("admin@chuctu.vn");
-        admin.post("/api/admin/accounts", body("fullName", "Khách Admin Tạo", "phone", "0918000081", "role", "USER")).expectStatus(201);
+        incompleteAccount("Khách Admin Tạo", "0918000081");
         var user = client();
         var login = user.post("/api/auth/login", body("phone", "0918000081")).expectStatus(200);
         user.post("/api/auth/login/verify", body("phone", "0918000081", "code", login.json().get("devCode").stringValue())).expectStatus(200);
@@ -447,9 +456,7 @@ class ProfilesTest extends IntegrationTest {
     @Test
     @DisplayName("tiếp tân vẫn đặt hộ được khi hồ sơ thiếu thông tin")
     void tiepTanVanDatHoDuoc() {
-        var admin = client().staff("admin@chuctu.vn");
-        var account = admin.post("/api/admin/accounts", body("fullName", "Khách Tại Quầy", "phone", "0918000091", "role", "USER"))
-                .expectStatus(201).json().get("account");
+        var account = incompleteAccount("Khách Tại Quầy", "0918000091");
         long selfId = jdbc.queryForObject("SELECT id FROM patients WHERE user_id = ?", Long.class, Long.parseLong(account.get("id").stringValue()));
         assertThat(patients.findById(selfId).orElseThrow().getAddress()).isNull();
         var staff = client().staff();

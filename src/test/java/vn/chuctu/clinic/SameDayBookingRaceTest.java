@@ -56,7 +56,7 @@ class SameDayBookingRaceTest extends IntegrationTest {
     @DisplayName("tiếp tân đặt hộ song song cho cùng hồ sơ cùng ngày: 1 yêu cầu 201, còn lại 409 ALREADY_BOOKED")
     void tiepTanDatHoSongSong(int n) throws Exception {
         var staff = client().staff();
-        String patientId = staff.post("/api/staff/patients", body("fullName", "Bệnh nhân Quầy", "birthYear", 1960, "phone", "0916000001"))
+        String patientId = staff.post("/api/staff/patients", body("fullName", "Bệnh nhân Quầy", "dob", "1960-01-01", "gender", "NU", "address", "Hà Nội", "phone", "0916000001"))
                 .expectStatus(201).json().get("patient").get("id").stringValue();
         for (int round = 0; round < 9; round++) {
             // Tiếp tân chỉ đặt trong 7 ngày tới: vòng 8, 9 huỷ phiếu cũ rồi đặt lại ngày đã dùng

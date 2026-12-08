@@ -48,7 +48,7 @@ class AuthTest extends IntegrationTest {
     // ---------- Hàm giúp ----------
 
     private static Map<String, Object> registration(String phone) {
-        return Map.of("fullName", "A B", "phone", phone, "dob", "1970-01-01", "gender", "NU");
+        return Map.of("fullName", "A B", "phone", phone, "dob", "1970-01-01", "gender", "NU", "address", "Bình Thạnh");
     }
 
     private static String errorCode(TestClient.Result res) {
@@ -506,7 +506,8 @@ class AuthTest extends IntegrationTest {
     void dangKyLoiTungO() {
         var res = client().post("/api/auth/register", "{}").expectStatus(400);
         assertThat(errorCode(res)).isEqualTo("VALIDATION");
-        assertThat(fields(res).propertyNames()).containsExactly("fullName", "phone", "dob", "gender");
+        assertThat(fields(res).propertyNames()).containsExactly("fullName", "phone", "dob", "gender", "address");
+        assertThat(fields(res).get("address").stringValue()).isEqualTo("Vui lòng nhập địa chỉ.");
         assertThat(fields(res).get("fullName").stringValue()).isEqualTo("Cô chú vui lòng nhập họ và tên.");
         assertThat(fields(res).get("phone").stringValue()).isEqualTo("Cô chú vui lòng nhập số điện thoại.");
         assertThat(fields(res).get("dob").stringValue()).isEqualTo("Required");

@@ -1,5 +1,6 @@
 package vn.chuctu.clinic.account;
 
+import java.time.Clock;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import org.springframework.http.HttpStatus;
@@ -17,6 +18,7 @@ import tools.jackson.databind.JsonNode;
 import vn.chuctu.clinic.common.Body;
 import vn.chuctu.clinic.common.Errors;
 import vn.chuctu.clinic.common.Paging;
+import vn.chuctu.clinic.common.VnTime;
 import vn.chuctu.clinic.post.Ids;
 import vn.chuctu.clinic.security.CurrentUser;
 
@@ -27,10 +29,12 @@ public class AdminAccountController {
 
     private final AccountService accounts;
     private final CurrentUser currentUser;
+    private final Clock clock;
 
-    public AdminAccountController(AccountService accounts, CurrentUser currentUser) {
+    public AdminAccountController(AccountService accounts, CurrentUser currentUser, Clock clock) {
         this.accounts = accounts;
         this.currentUser = currentUser;
+        this.clock = clock;
     }
 
     @GetMapping
@@ -50,7 +54,7 @@ public class AdminAccountController {
 
     @PostMapping
     ResponseEntity<Map<String, Object>> create(@RequestBody(required = false) JsonNode json) {
-        var data = AccountForms.create(Body.of(json));
+        var data = AccountForms.create(Body.of(json), VnTime.today(clock.instant()));
         return ResponseEntity.status(HttpStatus.CREATED).body(Map.of("account", accounts.createAccount(data).toPublic()));
     }
 

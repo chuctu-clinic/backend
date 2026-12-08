@@ -1,5 +1,6 @@
 package vn.chuctu.clinic.account;
 
+import java.time.LocalDate;
 import java.util.Locale;
 import vn.chuctu.clinic.common.Body;
 import vn.chuctu.clinic.common.Body.Rule;
@@ -14,8 +15,12 @@ import vn.chuctu.clinic.patient.PatientForms;
  */
 public final class AccountForms {
 
-    /** POST /accounts. email: absent hoặc present(null) đều là không có email. tempPassword null nếu không gửi. */
-    public record CreateData(String fullName, String phone, Opt<String> email, String role, String tempPassword) {}
+    /**
+     * POST /accounts. email: absent hoặc present(null) đều là không có email. tempPassword null nếu không gửi. dob, gender,
+     * address chỉ có với vai trò Người dùng (bắt buộc như lúc đăng ký trên website), tài khoản nội bộ để null.
+     */
+    public record CreateData(String fullName, String phone, Opt<String> email, String role, String tempPassword, LocalDate dob,
+            String gender, String address) {}
 
     /** PATCH /accounts/:id: ô nào không gửi thì giữ nguyên. */
     public record UpdateData(Opt<String> fullName, Opt<String> phone, Opt<String> email, Opt<String> address,
@@ -29,14 +34,22 @@ public final class AccountForms {
 
     private AccountForms() {}
 
-    public static CreateData create(Body b) {
+    public static CreateData create(Body b, LocalDate today) {
         String fullName = b.requiredString("fullName", Rule.FULL_NAME);
         String phone = b.requiredString("phone", Rule.PHONE);
         Opt<String> email = email(b);
         String role = b.requiredEnum("role", Constants.ROLES, ROLE_MESSAGE);
         String tempPassword = optionalTempPassword(b);
+        LocalDate dob = null;
+        String gender = null;
+        String address = null;
+        if ("USER".equals(role)) {
+            dob = PatientForms.requiredDob(b, today);
+            gender = PatientForms.requiredGender(b);
+            address = PatientForms.requiredAddress(b);
+        }
         b.check();
-        return new CreateData(fullName, phone, email, role, tempPassword);
+        return new CreateData(fullName, phone, email, role, tempPassword, dob, gender, address);
     }
 
     public static UpdateData update(Body b) {

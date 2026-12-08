@@ -25,7 +25,8 @@ class AdminAccountsTest extends IntegrationTest {
     }
 
     private static Map<String, Object> newAccount(Object... overrides) {
-        Map<String, Object> out = body("fullName", "Tài Khoản Mới", "phone", "0920000001", "role", "USER");
+        Map<String, Object> out = body("fullName", "Tài Khoản Mới", "phone", "0920000001", "role", "USER", "dob", "1965-04-20", "gender", "NAM",
+                "address", "12 Lê Lợi, Phường Bến Thành, TP. Hồ Chí Minh");
         out.putAll(body(overrides));
         return out;
     }
@@ -85,6 +86,38 @@ class AdminAccountsTest extends IntegrationTest {
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM patients WHERE user_id = ? AND relationship = 'BAN_THAN'", Integer.class,
                 Long.parseLong(account.get("id").stringValue()))).isEqualTo(1);
         assertThat(column("password_hash", account.get("id").stringValue())).isNull();
+    }
+
+    @Test
+    @DisplayName("tạo tài khoản Người dùng phải nhập ngày sinh, giới tính, địa chỉ như lúc đăng ký trên website")
+    void nguoiDungBatBuocDuTruong() {
+        var admin = admin();
+        var res = admin.post("/api/admin/accounts", body("fullName", "Tài Khoản Mới", "phone", "0920000001", "role", "USER"))
+                .expectStatus(400);
+        JsonNode fields = res.json().get("error").get("fields");
+        assertThat(fields.get("dob").stringValue()).isEqualTo("Vui lòng chọn đủ ngày, tháng, năm sinh.");
+        assertThat(fields.get("gender").stringValue()).isEqualTo("Cô chú vui lòng chọn giới tính.");
+        assertThat(fields.get("address").stringValue()).isEqualTo("Vui lòng nhập địa chỉ.");
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM users WHERE phone = '0920000001'", Integer.class)).isZero();
+        // Tài khoản nội bộ không cần các ô này
+        admin.post("/api/admin/accounts", body("fullName", "Lễ Tân Mới", "phone", "0920000002", "role", "RECEPTIONIST",
+                "email", "letan2@chuctu.vn", "tempPassword", TEMP)).expectStatus(201);
+    }
+
+    @Test
+    @DisplayName("tạo tài khoản Người dùng là tạo luôn hồ sơ chính chủ đủ thông tin")
+    void nguoiDungCoHoSoDuThongTin() {
+        var account = admin().post("/api/admin/accounts", newAccount()).expectStatus(201).json().get("account");
+        long id = Long.parseLong(account.get("id").stringValue());
+        assertThat(column("dob", String.valueOf(id))).startsWith("1965-04-20");
+        assertThat(column("gender", String.valueOf(id))).isEqualTo("NAM");
+        assertThat(column("address", String.valueOf(id))).isEqualTo("12 Lê Lợi, Phường Bến Thành, TP. Hồ Chí Minh");
+        var self = jdbc.queryForMap("SELECT full_name, phone, dob, gender, address FROM patients WHERE user_id = ? AND relationship = 'BAN_THAN'", id);
+        assertThat(self.get("full_name")).isEqualTo("Tài Khoản Mới");
+        assertThat(self.get("phone")).isEqualTo("0920000001");
+        assertThat(String.valueOf(self.get("dob"))).startsWith("1965-04-20");
+        assertThat(self.get("gender")).isEqualTo("NAM");
+        assertThat(self.get("address")).isEqualTo("12 Lê Lợi, Phường Bến Thành, TP. Hồ Chí Minh");
     }
 
     @Test

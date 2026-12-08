@@ -40,7 +40,7 @@ class WalkInTest extends IntegrationTest {
 
     private String newPatient() {
         seq++;
-        return staff.post("/api/staff/patients", body("fullName", "Khách đến thẳng " + seq, "birthYear", 1960, "phone", "09155550" + String.format("%02d", seq)))
+        return staff.post("/api/staff/patients", body("fullName", "Khách đến thẳng " + seq, "dob", "1960-01-01", "gender", "NU", "address", "Hà Nội", "phone", "09155550" + String.format("%02d", seq)))
                 .expectStatus(201).json().get("patient").get("id").stringValue();
     }
 

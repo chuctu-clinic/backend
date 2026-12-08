@@ -208,20 +208,19 @@ class BookingTest extends IntegrationTest {
     // ---------- Đặt hộ và đổi giờ tại quầy ----------
 
     private String staffPatient(TestClient staff, String name, String phone) {
-        return staff.post("/api/staff/patients", body("fullName", name, "birthYear", 1960, "phone", phone))
+        return staff.post("/api/staff/patients", body("fullName", name, "dob", "1960-01-01", "gender", "NU", "address", "Hà Nội", "phone", phone))
                 .expectStatus(201).json().get("patient").get("id").stringValue();
     }
 
     @Test
-    @DisplayName("tiếp tân tạo hồ sơ được cảnh báo trùng số điện thoại (BR.25, BR.35)")
+    @DisplayName("tiếp tân tạo hồ sơ trùng số đã có tài khoản thì phải chọn quan hệ để thêm làm người nhà (BR.25, BR.35)")
     void canhBaoTrungSoDienThoai() {
         var staff = client().staff();
-        staff.post("/api/staff/patients", body("fullName", "Lê Văn B", "birthYear", 1960, "phone", "0915000001")).expectStatus(201);
-        var dup = staff.post("/api/staff/patients", body("fullName", "Lê Văn C", "birthYear", 1961, "phone", "0915000001")).expectStatus(409);
-        assertThat(code(dup)).isEqualTo("DUPLICATE_PHONE");
-        assertThat(dup.json().get("error").get("duplicates").size()).isEqualTo(1);
-        staff.post("/api/staff/patients", body("fullName", "Lê Văn C", "birthYear", 1961, "phone", "0915000001",
-                "confirmDuplicate", true)).expectStatus(201);
+        staff.post("/api/staff/patients", body("fullName", "Lê Văn B", "dob", "1960-01-01", "gender", "NU", "address", "Hà Nội", "phone", "0915000001")).expectStatus(201);
+        var dup = staff.post("/api/staff/patients", body("fullName", "Lê Văn C", "dob", "1961-01-01", "gender", "NU", "address", "Hà Nội", "phone", "0915000001")).expectStatus(409);
+        assertThat(code(dup)).isEqualTo("PHONE_HAS_ACCOUNT");
+        staff.post("/api/staff/patients", body("fullName", "Lê Văn C", "dob", "1961-01-01", "gender", "NU", "address", "Hà Nội", "phone", "0915000001",
+                "relationship", "ANH_CHI_EM")).expectStatus(201);
     }
 
     @Test

@@ -65,9 +65,22 @@ public final class PatientForms {
         return data;
     }
 
-    /** staffPatientSchema: tiếp tân tạo hồ sơ, bắt buộc họ tên, năm sinh, số điện thoại (BR.25). */
+    /**
+     * Tiếp tân tạo hồ sơ (kèm tài khoản website): bắt buộc như lúc đăng ký trên website: họ tên, số điện thoại, ngày sinh đủ
+     * ngày tháng năm, giới tính, địa chỉ. CCCD, email không bắt buộc. relationship chỉ gửi khi số đã có tài khoản (hồ sơ người
+     * nhà của tài khoản đó).
+     */
     public static PatientData staffCreate(Body b, LocalDate today) {
-        return staff(b, today, false);
+        Opt<String> fullName = fullName(b, false);
+        Opt<String> phone = Opt.of(b.requiredString("phone", Rule.PHONE));
+        Opt<LocalDate> dob = Opt.of(requiredDob(b, today));
+        Opt<String> gender = Opt.of(requiredGender(b));
+        Opt<String> address = Opt.of(requiredAddress(b));
+        Opt<String> relationship = enumField(b, "relationship", RELATIONSHIP_KEYS, RELATIONSHIP_MESSAGE, false, false);
+        PatientData data = new PatientData(fullName, phone, dob, Opt.absent(), gender, relationship, address, nationalId(b), email(b),
+                expectedUpdatedAt(b));
+        b.check();
+        return data;
     }
 
     /** staffPatientUpdateSchema = staffPatientSchema.partial(). */
@@ -84,6 +97,13 @@ public final class PatientForms {
                 b.optionalText("address", 300), nationalId(b), email(b), expectedUpdatedAt(b));
         b.check();
         return data;
+    }
+
+    /** Tiếp tân gắn hồ sơ vào tài khoản website: quan hệ với chủ số điện thoại (BAN_THAN là chính bệnh nhân), bắt buộc. */
+    public static String linkAccount(Body b) {
+        Opt<String> relationship = enumField(b, "relationship", RELATIONSHIP_KEYS, RELATIONSHIP_MESSAGE, true, false);
+        b.check();
+        return relationship.get();
     }
 
     /** accountUpdateSchema: ngày sinh, giới tính, địa chỉ là bắt buộc nếu gửi lên, không xoá trắng được. */
@@ -103,6 +123,30 @@ public final class PatientForms {
         AccountData data = new AccountData(fullName, dob, gender, address, expectedUpdatedAt(b));
         b.check();
         return data;
+    }
+
+    /** Ngày sinh bắt buộc đủ ngày tháng năm (tạo tài khoản người dùng tại quầy hoặc trong Admin). */
+    public static LocalDate requiredDob(Body b, LocalDate today) {
+        JsonNode node = b.node("dob");
+        if (node == null || !node.isString() || node.stringValue().isEmpty()) {
+            b.fail("dob", "Vui lòng chọn đủ ngày, tháng, năm sinh.");
+            return null;
+        }
+        return dob(b, today).get();
+    }
+
+    /** Giới tính bắt buộc. */
+    public static String requiredGender(Body b) {
+        return enumField(b, "gender", GENDER_KEYS, GENDER_MESSAGE, true, false).get();
+    }
+
+    /** Địa chỉ bắt buộc, tối đa 300 ký tự. */
+    public static String requiredAddress(Body b) {
+        if (b.node("address") == null) {
+            b.fail("address", ADDRESS_REQUIRED);
+            return null;
+        }
+        return accountAddress(b).get();
     }
 
     /** accountUpdateSchema.shape.address: nếu gửi lên thì phải có giá trị, không xoá trắng được. */
