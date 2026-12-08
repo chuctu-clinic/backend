@@ -154,9 +154,9 @@ public class QueueService {
     /**
      * Check-in một phiếu hôm nay (UC.7.3). Đổi trạng thái phiếu và tạo dòng check-in trong cùng một giao dịch: một trong hai
      * lỗi thì cả hai quay lui (thay cho code bù trừ của Node). Lấp chỗ (nếu tự động mời đang bật) chạy sau khi giao dịch
-     * đã commit. Trả về mã check-in mới.
+     * đã commit. {@code doctor}: bác sĩ lễ tân giao khám (đã kiểm bằng Assignees). Trả về mã check-in mới.
      */
-    public long checkIn(User staff, long appointmentId) {
+    public long checkIn(User staff, long appointmentId, User doctor) {
         Instant now = businessClock.now().truncatedTo(ChronoUnit.MILLIS);
         Appointment appt = appointments.findById(appointmentId).orElseThrow(() -> Errors.notFound("Không tìm thấy phiếu khám."));
         if ("CANCELLED".equals(appt.getStatus())) throw Errors.conflict("Phiếu khám đã huỷ nên không check-in được.", "CANCELLED");
@@ -175,13 +175,14 @@ public class QueueService {
             var keys = new GeneratedKeyHolder();
             jdbc.update(con -> {
                 PreparedStatement ps = con.prepareStatement("INSERT INTO checkins (appointment_id, patient_id, visit_date, check_in_time, "
-                        + "priority_group, status, created_at) VALUES (?, ?, ?, ?, ?, 'WAITING', ?)", Statement.RETURN_GENERATED_KEYS);
+                        + "priority_group, status, created_at, doctor_id) VALUES (?, ?, ?, ?, ?, 'WAITING', ?, ?)", Statement.RETURN_GENERATED_KEYS);
                 ps.setLong(1, appt.getId());
                 ps.setLong(2, appt.getPatientId());
                 ps.setObject(3, today);
                 ps.setObject(4, Tx.utc(now));
                 ps.setString(5, group);
                 ps.setObject(6, Tx.utc(clock.instant()));
+                ps.setLong(7, doctor.getId());
                 return ps;
             }, keys);
             return keys.getKey().longValue();
@@ -254,8 +255,13 @@ public class QueueService {
         }
     }
 
-    /** Gọi một người từ hàng chờ khám vào khám sơ bộ. false: người đó không còn chờ (bị gọi, hoàn tác hoặc huỷ trước). */
+    /**
+     * Gọi một người từ hàng chờ khám vào khám sơ bộ. false: người đó không còn chờ hoặc vừa được chuyển sang bác sĩ khác (bị
+     * gọi, hoàn tác, huỷ hay chuyển trước). Bác sĩ được giao giữ nguyên; chỉ lượt cũ chưa có bác sĩ mới ghi người gọi.
+     */
     private boolean callOne(Checkin checkin, User doctor, Instant now) {
+        Long assigned = checkin.getDoctorId();
+        Long newDoctor = assigned == null ? doctor.getId() : assigned;
         Boolean called = tx.once(status -> {
             int moved = jdbc.update("UPDATE appointments SET status = 'IN_PROGRESS', updated_at = ? WHERE id = ? AND status = 'CHECKED_IN'",
                     Tx.utc(clock.instant()), checkin.getAppointmentId());
@@ -263,8 +269,8 @@ public class QueueService {
                 status.setRollbackOnly();
                 return false;
             }
-            int changed = jdbc.update("UPDATE checkins SET status = 'EXAMINING', doctor_id = ?, exam_started_at = ? WHERE id = ? AND status = 'WAITING'",
-                    doctor.getId(), Tx.utc(now), checkin.getId());
+            int changed = jdbc.update("UPDATE checkins SET status = 'EXAMINING', doctor_id = ?, exam_started_at = ? WHERE id = ? "
+                    + "AND status = 'WAITING' AND doctor_id <=> ?", newDoctor, Tx.utc(now), checkin.getId(), assigned);
             if (changed != 1) {
                 status.setRollbackOnly();
                 return false;
@@ -274,11 +280,13 @@ public class QueueService {
         return Boolean.TRUE.equals(called);
     }
 
-    /** Bác sĩ gọi người đầu hàng chờ khám. Trả về mã check-in vừa được gọi. */
+    /** Bác sĩ gọi người đầu hàng chờ khám của mình (Quản trị viên: hàng chung). Trả về mã check-in vừa được gọi. */
     public long callNext(User doctor, LocalDate date, Instant now) {
         Set<Long> skipped = new HashSet<>();
+        boolean admin = "ADMIN".equals(doctor.getRole());
         for (int attempt = 0; attempt < 50; attempt++) {
-            List<Checkin> waiting = waitingList(date).stream().filter(c -> !skipped.contains(c.getId())).toList();
+            List<Checkin> waiting = waitingList(date).stream().filter(c -> !skipped.contains(c.getId()))
+                    .filter(c -> admin || doctor.getId().equals(c.getDoctorId())).toList();
             if (waiting.isEmpty()) throw Errors.conflict("Chưa có ai đang chờ khám.", "QUEUE_EMPTY");
             Checkin head = waiting.get(0);
             if (callOne(head, doctor, now)) return head.getId();
@@ -287,10 +295,25 @@ public class QueueService {
         throw Errors.conflict("Hàng chờ vừa thay đổi, vui lòng thử lại.", "STALE");
     }
 
-    /** Bác sĩ gọi đúng một người trong hàng chờ khám (gọi trước người đứng trên). */
+    /** Bác sĩ gọi đúng một người trong hàng chờ khám của mình (gọi trước người đứng trên); Quản trị viên gọi được mọi người. */
     public void call(User doctor, long checkinId, Instant now) {
         Checkin checkin = checkins.findById(checkinId).filter(c -> "WAITING".equals(c.getStatus())).orElseThrow(QueueService::notWaiting);
+        if (!"ADMIN".equals(doctor.getRole()) && !doctor.getId().equals(checkin.getDoctorId())) {
+            throw notYours(checkin.getDoctorId() == null ? null : users.findById(checkin.getDoctorId()).map(User::getFullName).orElse(null));
+        }
         if (!callOne(checkin, doctor, now)) throw notWaiting();
+    }
+
+    /**
+     * Lễ tân chuyển người còn chờ khám sang bác sĩ khác (đã kiểm bằng Assignees). Vị trí trong hàng giữ nguyên vì hàng xếp
+     * theo nhóm ưu tiên và giờ check-in.
+     */
+    public void transferDoctor(long checkinId, User doctor) {
+        int changed = jdbc.update("UPDATE checkins SET doctor_id = ? WHERE id = ? AND status = 'WAITING'", doctor.getId(), checkinId);
+        if (changed != 1) {
+            if (checkins.findById(checkinId).isEmpty()) throw Errors.notFound("Không tìm thấy lượt check-in.");
+            throw Errors.conflict("Bệnh nhân đã được gọi vào khám nên không chuyển bác sĩ được.", "NOT_WAITING");
+        }
     }
 
     private Checkin requireStatus(long checkinId, String status, String message, String code) {
@@ -309,7 +332,8 @@ public class QueueService {
             int moved = jdbc.update("UPDATE appointments SET status = 'CHECKED_IN', updated_at = ? WHERE id = ? AND status = 'IN_PROGRESS'",
                     Tx.utc(clock.instant()), checkin.getAppointmentId());
             if (moved != 1) throw Errors.conflict(STALE_APPOINTMENT, "STALE");
-            int changed = jdbc.update("UPDATE checkins SET status = 'WAITING', doctor_id = NULL, exam_started_at = NULL WHERE id = ? "
+            // Bác sĩ được giao giữ nguyên: người đó về hàng chờ của đúng bác sĩ ấy
+            int changed = jdbc.update("UPDATE checkins SET status = 'WAITING', exam_started_at = NULL WHERE id = ? "
                     + "AND status = 'EXAMINING'", checkinId);
             if (changed != 1) throw Errors.conflict(NOT_EXAMINING, "NOT_EXAMINING");
             return null;
@@ -320,14 +344,15 @@ public class QueueService {
      * Bác sĩ lưu khám sơ bộ và chỉ định điều trị: người đó sang hàng chờ điều trị. Nếu tự động mời đang bật, chỗ điều trị
      * trống nhận người đó ngay sau khi lưu.
      */
-    public void orderTreatment(User staff, long checkinId, OrderData data) {
+    public void orderTreatment(User staff, long checkinId, OrderData data, User technician) {
         Checkin checkin = requireStatus(checkinId, "EXAMINING", NOT_EXAMINING, "NOT_EXAMINING");
         assertOwnPatient(staff, checkin);
         Instant now = clock.instant().truncatedTo(ChronoUnit.MILLIS);
         int changed = jdbc.update("UPDATE checkins SET status = 'WAITING_TREATMENT', symptoms = ?, prelim_diagnosis = ?, prelim_pulse = ?, "
-                + "prelim_blood_pressure = ?, medical_history = ?, treatment_kinds = ?, treatment_order = ?, treatment_other = ?, ordered_at = ? WHERE id = ? AND status = 'EXAMINING'",
+                + "prelim_blood_pressure = ?, medical_history = ?, treatment_kinds = ?, treatment_order = ?, treatment_other = ?, ordered_at = ?, "
+                + "technician_id = ? WHERE id = ? AND status = 'EXAMINING'",
                 data.symptoms(), data.prelimDiagnosis(), data.pulse(), data.bloodPressure(), data.medicalHistory(), data.kindsCsv(), data.treatmentOrder(), data.treatmentOther(), Tx.utc(now),
-                checkinId);
+                technician.getId(), checkinId);
         if (changed != 1) throw Errors.conflict(NOT_EXAMINING, "NOT_EXAMINING");
         if (getAutoInvite()) fillSeatsAfterCommit(checkin.getVisitDate(), List.of());
     }
@@ -349,13 +374,38 @@ public class QueueService {
      */
     public void finishTreatment(User technician, long checkinId, ReportData data) {
         Checkin checkin = requireStatus(checkinId, "IN_ROOM", NOT_ON_SEAT, "NOT_IN_ROOM");
+        assertOwnTreatment(technician, checkin);
         Instant now = clock.instant().truncatedTo(ChronoUnit.MILLIS);
+        // Giữ kỹ thuật viên được giao; chỉ lượt cũ chưa có ai mới ghi người lưu báo cáo. Bị chuyển KTV giữa chừng thì không lưu
+        Long assigned = checkin.getTechnicianId();
         int changed = jdbc.update("UPDATE checkins SET status = 'WAITING_CONCLUSION', seat_no = NULL, technician_id = ?, "
                 + "report_acupuncture = ?, report_acupressure = ?, report_physio = ?, report_other = ?, report_note = ?, treated_at = ? WHERE id = ? "
-                + "AND status = 'IN_ROOM'",
-                technician.getId(), data.acupuncture(), data.acupressure(), data.physio(), data.other(), data.note(), Tx.utc(now), checkinId);
+                + "AND status = 'IN_ROOM' AND technician_id <=> ?",
+                assigned == null ? technician.getId() : assigned, data.acupuncture(), data.acupressure(), data.physio(), data.other(), data.note(),
+                Tx.utc(now), checkinId, assigned);
         if (changed != 1) throw Errors.conflict(NOT_ON_SEAT, "NOT_IN_ROOM");
         fillAfterCompletion(checkin.getVisitDate());
+    }
+
+    /**
+     * Kỹ thuật viên chỉ thao tác trên bệnh nhân bác sĩ giao cho mình; Quản trị viên thao tác được mọi lượt. Lượt cũ chưa có
+     * kỹ thuật viên thì ai cũng làm được.
+     */
+    public void assertOwnTreatment(User staff, Checkin checkin) {
+        if ("ADMIN".equals(staff.getRole()) || checkin.getTechnicianId() == null) return;
+        if (!checkin.getTechnicianId().equals(staff.getId())) {
+            String name = users.findById(checkin.getTechnicianId()).map(User::getFullName).orElse(null);
+            throw Errors.forbidden("Bệnh nhân này do " + (name == null ? "kỹ thuật viên khác" : "kỹ thuật viên " + name) + " điều trị.");
+        }
+    }
+
+    /** Bác sĩ chuyển bệnh nhân của mình sang kỹ thuật viên khác (đã kiểm bằng Assignees) khi chưa lưu báo cáo; ghế giữ nguyên. */
+    public void transferTechnician(User staff, long checkinId, User technician) {
+        Checkin checkin = checkins.findById(checkinId).orElseThrow(() -> Errors.notFound("Không tìm thấy lượt check-in."));
+        assertOwnPatient(staff, checkin);
+        int changed = jdbc.update("UPDATE checkins SET technician_id = ? WHERE id = ? AND status IN ('WAITING_TREATMENT', 'IN_ROOM')",
+                technician.getId(), checkinId);
+        if (changed != 1) throw Errors.conflict("Bệnh nhân đã điều trị xong nên không chuyển kỹ thuật viên được.", "NOT_IN_TREATMENT");
     }
 
     private Integer lowestFreeSeat(LocalDate date) {
@@ -369,7 +419,7 @@ public class QueueService {
      * Mời một người vào chỗ trống thấp nhất. Mỗi lần thử chỗ là một giao dịch riêng: chỗ vừa bị người khác nhận (khoá
      * duy nhất visit_date + chỗ) thì lần thử đó quay lui và thử chỗ kế tiếp, tối đa 5 lần như seatOne của Node.
      */
-    private Seating seatOne(Checkin checkin, LocalDate date, Instant now, Long technicianId) {
+    private Seating seatOne(Checkin checkin, LocalDate date, Instant now) {
         int duplicates = 0;
         int deadlocks = 0;
         while (duplicates < SEATS) {
@@ -384,8 +434,9 @@ public class QueueService {
                         status.setRollbackOnly();
                         return false;
                     }
-                    int changed = jdbc.update("UPDATE checkins SET status = 'IN_ROOM', seat_no = ?, entered_at = ?, technician_id = ? "
-                            + "WHERE id = ? AND status = 'WAITING_TREATMENT'", seat, Tx.utc(now), technicianId, checkin.getId());
+                    // Kỹ thuật viên phụ trách do bác sĩ giao lúc chỉ định, không đổi theo người mời
+                    int changed = jdbc.update("UPDATE checkins SET status = 'IN_ROOM', seat_no = ?, entered_at = ? "
+                            + "WHERE id = ? AND status = 'WAITING_TREATMENT'", seat, Tx.utc(now), checkin.getId());
                     if (changed != 1) {
                         status.setRollbackOnly();
                         return false;
@@ -409,13 +460,15 @@ public class QueueService {
      */
     public long inviteNext(LocalDate date, Instant now, User technician) {
         Set<Long> skipped = new HashSet<>();
-        Long technicianId = technician == null ? null : technician.getId();
+        // Kỹ thuật viên chỉ mời bệnh nhân được giao cho mình (và lượt cũ chưa giao ai); Quản trị viên (và lời gọi nội bộ, null) mời theo hàng chung
+        Long onlyFor = technician != null && "TECHNICIAN".equals(technician.getRole()) ? technician.getId() : null;
         // Người đầu hàng bị lấy mất giữa chừng (mời đồng thời) thì chọn lại người đầu mới
         for (int attempt = 0; attempt < 50; attempt++) {
-            List<Checkin> waiting = treatmentList(date).stream().filter(c -> !skipped.contains(c.getId())).toList();
+            List<Checkin> waiting = treatmentList(date).stream().filter(c -> !skipped.contains(c.getId()))
+                    .filter(c -> onlyFor == null || c.getTechnicianId() == null || onlyFor.equals(c.getTechnicianId())).toList();
             if (waiting.isEmpty()) throw Errors.conflict("Chưa có ai đang chờ điều trị.", "QUEUE_EMPTY");
             Checkin head = waiting.get(0);
-            switch (seatOne(head, date, now, technicianId)) {
+            switch (seatOne(head, date, now)) {
                 case SEATED -> {
                     return head.getId();
                 }
@@ -434,7 +487,8 @@ public class QueueService {
     public void seat(long checkinId, Instant now, User technician) {
         Checkin checkin = checkins.findById(checkinId).filter(c -> "WAITING_TREATMENT".equals(c.getStatus()))
                 .orElseThrow(QueueService::notWaiting);
-        switch (seatOne(checkin, checkin.getVisitDate(), now, technician == null ? null : technician.getId())) {
+        if (technician != null) assertOwnTreatment(technician, checkin);
+        switch (seatOne(checkin, checkin.getVisitDate(), now)) {
             case SEATED -> { }
             case FULL -> throw roomFull();
             case GONE -> throw notWaiting();
@@ -453,7 +507,7 @@ public class QueueService {
     public void fillSeats(LocalDate date, Collection<Long> exclude, Instant now) {
         for (Checkin c : treatmentList(date)) {
             if (exclude.contains(c.getId())) continue;
-            if (seatOne(c, date, now, null) == Seating.FULL) break;
+            if (seatOne(c, date, now) == Seating.FULL) break;
         }
     }
 
@@ -474,14 +528,15 @@ public class QueueService {
     }
 
     /** Hoàn tác vào chỗ: trở lại hàng chờ điều trị đúng vị trí theo giờ chỉ định (BR.27). */
-    public void undoEnter(long checkinId) {
+    public void undoEnter(User staff, long checkinId) {
         Checkin checkin = checkins.findById(checkinId).filter(c -> "IN_ROOM".equals(c.getStatus())).orElseThrow(QueueService::notInRoom);
+        if (staff != null) assertOwnTreatment(staff, checkin);
         tx.run(() -> {
             // Khoá phiếu khám trước; phiếu không còn đang khám (đã hoàn thành, huỷ...): quay lui, không đưa người đã xong về hàng chờ
             int appointmentLocked = jdbc.update("UPDATE appointments SET updated_at = ? WHERE id = ? AND status = 'IN_PROGRESS'",
                     Tx.utc(clock.instant()), checkin.getAppointmentId());
             if (appointmentLocked != 1) throw Errors.conflict(STALE_APPOINTMENT, "STALE");
-            int changed = jdbc.update("UPDATE checkins SET status = 'WAITING_TREATMENT', seat_no = NULL, entered_at = NULL, technician_id = NULL "
+            int changed = jdbc.update("UPDATE checkins SET status = 'WAITING_TREATMENT', seat_no = NULL, entered_at = NULL "
                     + "WHERE id = ? AND status = 'IN_ROOM'", checkinId);
             if (changed != 1) throw notInRoom();
             return null;

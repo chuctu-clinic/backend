@@ -87,12 +87,12 @@ class QueueConcurrencyTest extends IntegrationTest {
         return jdbc.queryForObject("SELECT id FROM checkins WHERE appointment_id = ?", Long.class, appt);
     }
 
-    /** Một người đã check-in, chờ bác sĩ gọi khám; trả về mã check-in. */
-    private long waitingExam(LocalDate date) {
+    /** Một người đã check-in, được giao cho bác sĩ này, chờ gọi khám; trả về mã check-in. */
+    private long waitingExam(LocalDate date, User doctor) {
         long appt = appointment(date, "CHECKED_IN");
-        jdbc.update("INSERT INTO checkins (appointment_id, patient_id, visit_date, check_in_time, priority_group, status, created_at) "
-                + "SELECT id, patient_id, slot_date, TIMESTAMPADD(SECOND, ?, UTC_TIMESTAMP(3)), 'NORMAL', 'WAITING', UTC_TIMESTAMP(3) "
-                + "FROM appointments WHERE id = ?", seq, appt);
+        jdbc.update("INSERT INTO checkins (appointment_id, patient_id, visit_date, check_in_time, priority_group, status, created_at, doctor_id) "
+                + "SELECT id, patient_id, slot_date, TIMESTAMPADD(SECOND, ?, UTC_TIMESTAMP(3)), 'NORMAL', 'WAITING', UTC_TIMESTAMP(3), ? "
+                + "FROM appointments WHERE id = ?", seq, doctor.getId(), appt);
         return jdbc.queryForObject("SELECT id FROM checkins WHERE appointment_id = ?", Long.class, appt);
     }
 
@@ -179,15 +179,15 @@ class QueueConcurrencyTest extends IntegrationTest {
     }
 
     @Test
-    @DisplayName("[java] hai bác sĩ cùng gọi người đầu hàng chờ khám: mỗi người được đúng một bác sĩ gọi")
+    @DisplayName("[java] bác sĩ (hai tab) và quản trị viên cùng gọi người đầu hàng chờ khám: mỗi người được gọi đúng một lần")
     void haiBacSiCungGoi() throws Exception {
         User doctorA = createUser("DOCTOR");
-        User doctorB = createUser("DOCTOR");
+        User admin = users.findAll().stream().filter(u -> u.getRole().equals("ADMIN")).findFirst().orElseThrow();
         for (int round = 0; round < ROUNDS; round++) {
             LocalDate date = today().plusDays(round);
-            for (int i = 0; i < 3; i++) waitingExam(date);
+            for (int i = 0; i < 3; i++) waitingExam(date, doctorA);
 
-            List<Outcome> results = parallel(4, i -> run(() -> queue.callNext(i % 2 == 0 ? doctorA : doctorB, date, Instant.now())));
+            List<Outcome> results = parallel(4, i -> run(() -> queue.callNext(i % 2 == 0 ? doctorA : admin, date, Instant.now())));
 
             assertThat(results.stream().filter(Outcome::ok).count()).as("vòng " + round).isEqualTo(3);
             assertThat(results.stream().filter(r -> !r.ok()).map(Outcome::errorCode).toList()).containsExactly("QUEUE_EMPTY");
@@ -202,10 +202,11 @@ class QueueConcurrencyTest extends IntegrationTest {
     @DisplayName("[java] check-in hai lần đồng thời: một thành công, một lỗi, chỉ một check-in hiệu lực")
     void checkinHaiLanDongThoi() throws Exception {
         LocalDate date = VnTime.today(businessClock.now());
+        var doctor = users.findById(doctorId()).orElseThrow();
         for (int round = 0; round < ROUNDS; round++) {
             long appt = appointment(date, "BOOKED");
 
-            List<Outcome> results = parallel(2, i -> run(() -> queue.checkIn(staff, appt)));
+            List<Outcome> results = parallel(2, i -> run(() -> queue.checkIn(staff, appt, doctor)));
 
             assertThat(results.stream().filter(Outcome::ok).count()).as("vòng " + round).isEqualTo(1);
             assertThat(results.stream().filter(r -> !r.ok()).map(Outcome::errorCode).toList())
@@ -258,7 +259,7 @@ class QueueConcurrencyTest extends IntegrationTest {
         // Hoàn tác ba người trong phòng cùng lúc khi tự động mời tắt: không ai mất chỗ sai, không chỗ trùng
         List<Long> inRoom = jdbc.queryForList("SELECT id FROM checkins WHERE visit_date = ? AND status = 'IN_ROOM' ORDER BY seat_no LIMIT 3", Long.class, date);
         List<Outcome> results = parallel(3, i -> run(() -> {
-            queue.undoEnter(inRoom.get(i));
+            queue.undoEnter(null, inRoom.get(i));
             return null;
         }));
         assertThat(results).allMatch(Outcome::ok);

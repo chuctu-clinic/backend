@@ -21,6 +21,9 @@ public interface UserRepository extends JpaRepository<User, Long> {
 
     boolean existsByEmailAndIdNot(String email, Long id);
 
+    /** Nhân viên đang hoạt động của một vai trò, để chọn người phụ trách bệnh nhân. */
+    List<User> findByRoleAndActiveTrueOrderByFullNameAsc(String role);
+
     /** Chỉ cập nhật họ tên, không ghi đè các cột khác mà thao tác khác có thể vừa đổi. */
     @Transactional
     @Modifying

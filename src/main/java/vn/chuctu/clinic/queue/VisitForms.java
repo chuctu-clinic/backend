@@ -21,8 +21,9 @@ public final class VisitForms {
      * Khám sơ bộ và chỉ định: treatmentKinds là danh sách mã trong Constants.TREATMENT_KINDS, ít nhất một mã. Triệu chứng, mạch,
      * huyết áp, chẩn đoán ban đầu và ghi chú cho kỹ thuật viên bắt buộc; tiền sử bệnh không bắt buộc.
      */
+    /** technicianId: kỹ thuật viên bác sĩ giao điều trị (Assignees kiểm vai trò và tài khoản). */
     public record OrderData(String symptoms, String prelimDiagnosis, String pulse, String bloodPressure, List<String> treatmentKinds,
-            String treatmentOrder, String medicalHistory, String treatmentOther) {
+            String treatmentOrder, String medicalHistory, String treatmentOther, Long technicianId) {
 
         public String kindsCsv() {
             return String.join(",", treatmentKinds);
@@ -44,6 +45,8 @@ public final class VisitForms {
         String order = text(body.optionalText("treatmentOrder", NOTE_MAX));
         String other = text(body.optionalText("treatmentOther", NOTE_MAX));
         String history = text(body.optionalText("medicalHistory", NOTE_MAX));
+        var technician = body.id("technicianId");
+        Long technicianId = technician.isPresent() ? technician.get() : null;
         // Mọi mục khám sơ bộ đều bắt buộc, trừ tiền sử bệnh
         if (body.isObject()) {
             if (symptoms == null) body.fail("symptoms", "Vui lòng nhập triệu chứng, lý do đến khám.");
@@ -51,6 +54,9 @@ public final class VisitForms {
             if (bloodPressure == null) body.fail("bloodPressure", "Vui lòng nhập huyết áp.");
             if (diagnosis == null) body.fail("prelimDiagnosis", "Vui lòng nhập chẩn đoán ban đầu.");
             if (order == null) body.fail("treatmentOrder", "Vui lòng nhập ghi chú cho kỹ thuật viên.");
+            // Mã sai định dạng thì body.id đã báo lỗi; chỉ báo thiếu khi không gửi hoặc gửi null
+            JsonNode tech = body.node("technicianId");
+            if (technicianId == null && (tech == null || tech.isNull())) body.fail("technicianId", "Vui lòng chọn kỹ thuật viên.");
         }
         Set<String> kinds = new LinkedHashSet<>();
         JsonNode node = body.node("treatmentKinds");
@@ -69,7 +75,7 @@ public final class VisitForms {
         if (!kinds.contains("KHAC")) other = null;
         else if (other == null && body.isObject()) body.fail("treatmentOther", "Vui lòng ghi rõ kỹ thuật khác.");
         body.check();
-        return new OrderData(symptoms, diagnosis, pulse, bloodPressure, new ArrayList<>(kinds), order, history, other);
+        return new OrderData(symptoms, diagnosis, pulse, bloodPressure, new ArrayList<>(kinds), order, history, other, technicianId);
     }
 
     public static ReportData parseReport(JsonNode json) {

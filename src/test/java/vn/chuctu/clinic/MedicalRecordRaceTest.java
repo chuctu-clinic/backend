@@ -32,7 +32,7 @@ class MedicalRecordRaceTest extends IntegrationTest {
                 + "'08:00', ?, 'ONLINE', ?, UTC_TIMESTAMP(3), UTC_TIMESTAMP(3))", patientId, patientId, date,
                 java.time.LocalDateTime.ofInstant(VnTime.slotInstant(date, "08:00"), java.time.ZoneOffset.UTC), staffId);
         long appt = jdbc.queryForObject("SELECT id FROM appointments WHERE ticket_code = 'CT-PK-R-1'", Long.class);
-        staff.post("/api/staff/appointments/" + appt + "/checkin", body()).expectStatus(200);
+        checkIn(staff, appt).expectStatus(200);
         callIn(staff, appt);
         assertThat(jdbc.queryForObject("SELECT status FROM appointments WHERE id = ?", String.class, appt)).isEqualTo("IN_PROGRESS");
 

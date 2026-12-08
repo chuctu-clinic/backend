@@ -116,7 +116,7 @@ class SeedTest extends IntegrationTest {
     }
 
     @Test
-    @DisplayName("[java] dữ liệu demo theo đúng quy tắc: phiếu kết quả có lời khuyên và kỹ thuật viên, người đang điều trị đủ mục khám bắt buộc")
+    @DisplayName("[java] dữ liệu demo theo đúng quy tắc: phiếu kết quả có lời khuyên và kỹ thuật viên, người đang điều trị đủ mục khám bắt buộc, người đang chờ đã được giao bác sĩ, kỹ thuật viên")
     void demoTheoQuyTac() {
         // Test không tạo sẵn Bác sĩ, Kỹ thuật viên mẫu: tạo ở đây như khi chạy demo thật
         var doctor = createUser("DOCTOR");
@@ -134,5 +134,11 @@ class SeedTest extends IntegrationTest {
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM checkins WHERE status = 'IN_ROOM' AND (doctor_id IS NULL OR symptoms IS NULL "
                 + "OR prelim_pulse IS NULL OR prelim_blood_pressure IS NULL OR prelim_diagnosis IS NULL OR treatment_order IS NULL)",
                 Long.class)).isZero();
+        // Lễ tân giao bác sĩ, bác sĩ giao kỹ thuật viên: người đang chờ khám có bác sĩ, người ở chỗ điều trị có kỹ thuật viên
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM checkins WHERE status = 'WAITING' AND (doctor_id IS NULL OR doctor_id <> ?)",
+                Long.class, doctor.getId())).isZero();
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM checkins WHERE status = 'IN_ROOM' AND (technician_id IS NULL OR technician_id <> ?)",
+                Long.class, technician.getId())).isZero();
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM checkins WHERE status = 'WAITING'", Long.class)).isEqualTo(6);
     }
 }

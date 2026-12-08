@@ -340,7 +340,7 @@ class CounterAccountTest extends IntegrationTest {
                 + "created_by, created_at, updated_at) VALUES ('CT-PK-Q-1', ?, 'CHAM_CUU', ?, '08:00', ?, 'COUNTER', ?, UTC_TIMESTAMP(3), UTC_TIMESTAMP(3))",
                 p.getId(), date, java.sql.Timestamp.from(VnTime.slotInstant(date, "08:00")), staffId);
         long appt = jdbc.queryForObject("SELECT id FROM appointments WHERE ticket_code = 'CT-PK-Q-1'", Long.class);
-        staff.post("/api/staff/appointments/" + appt + "/checkin", body()).expectStatus(200);
+        checkIn(staff, appt).expectStatus(200);
         callIn(staff, appt);
         staff.post("/api/staff/appointments/" + appt + "/record", body("diagnosis", "Đau lưng", "advice", "Nghỉ ngơi")).expectStatus(201);
 

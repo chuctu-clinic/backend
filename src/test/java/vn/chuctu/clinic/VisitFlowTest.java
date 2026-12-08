@@ -58,7 +58,7 @@ class VisitFlowTest extends IntegrationTest {
                 java.sql.Timestamp.from(Instant.now().minusSeconds(86400)));
         long appt = jdbc.queryForObject("SELECT id FROM appointments WHERE ticket_code = ?", Long.class, "CT-PK-V-" + seq);
         businessClock.set(VnTime.slotInstant(today(), "08:05"));
-        reception.post("/api/staff/appointments/" + appt + "/checkin", body()).expectStatus(200);
+        checkIn(reception, appt, doctor.getId()).expectStatus(200);
         return appt;
     }
 
@@ -74,10 +74,11 @@ class VisitFlowTest extends IntegrationTest {
         return jdbc.queryForObject("SELECT status FROM appointments WHERE id = ?", String.class, appt);
     }
 
-    private static Map<String, Object> order() {
+    /** Khám sơ bộ và chỉ định, giao kỹ thuật viên của test. */
+    private Map<String, Object> order() {
         return body("symptoms", "Đau cổ vai gáy 2 tuần", "prelimDiagnosis", "Thoái hoá đốt sống cổ", "pulse", "78", "bloodPressure", "130/80",
                 "treatmentKinds", List.of("CHAM_CUU", "XOA_BOP_BAM_HUYET"), "treatmentOrder", "Châm vùng cổ vai, xoa bóp 20 phút",
-                "medicalHistory", "Cao huyết áp");
+                "medicalHistory", "Cao huyết áp", "technicianId", String.valueOf(technician.getId()));
     }
 
     private static Map<String, Object> report() {
@@ -167,7 +168,7 @@ class VisitFlowTest extends IntegrationTest {
     }
 
     @Test
-    @DisplayName("gọi nhầm: trả về hàng chờ khám, phiếu về Đã check-in; chưa gọi thì chưa lập phiếu được")
+    @DisplayName("gọi nhầm: trả về hàng chờ khám của bác sĩ được giao, phiếu về Đã check-in; chưa gọi thì chưa lập phiếu được")
     void traVeHangCho() {
         long appt = checkedIn("Lê Văn Nhầm");
         record(doc, appt, 409);
@@ -177,7 +178,8 @@ class VisitFlowTest extends IntegrationTest {
         doc.post("/api/staff/exam/" + id + "/undo-call", body()).expectStatus(200);
         assertThat(visitStatus(appt)).isEqualTo("WAITING");
         assertThat(apptStatus(appt)).isEqualTo("CHECKED_IN");
-        assertThat(jdbc.queryForObject("SELECT doctor_id FROM checkins WHERE id = ?", Long.class, Long.parseLong(id))).isNull();
+        // Bác sĩ được lễ tân giao vẫn giữ nguyên: người đó về hàng chờ của đúng bác sĩ ấy
+        assertThat(jdbc.queryForObject("SELECT doctor_id FROM checkins WHERE id = ?", Long.class, Long.parseLong(id))).isEqualTo(doctor.getId());
     }
 
     @Test

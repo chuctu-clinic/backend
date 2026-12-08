@@ -51,7 +51,7 @@ class QueueListFixesTest extends IntegrationTest {
         clinicStaff().put("/api/staff/queue/auto-invite", body("enabled", false)).expectStatus(200);
         List<Long> ids = new ArrayList<>();
         for (String name : List.of("Người Một", "Người Hai", "Người Ba")) ids.add(todayAppointment(name));
-        for (long id : ids) staff.post("/api/staff/appointments/" + id + "/checkin", body()).expectStatus(200);
+        for (long id : ids) checkIn(staff, id).expectStatus(200);
 
         String q = URLEncoder.encode("Người Ba", StandardCharsets.UTF_8);
         JsonNode items = staff.get("/api/staff/appointments?q=" + q).expectStatus(200).json().get("items");
@@ -80,7 +80,7 @@ class QueueListFixesTest extends IntegrationTest {
         List<Long> ids = new ArrayList<>();
         for (int i = 0; i < 6; i++) ids.add(todayAppointment("Người " + i));
         for (long id : ids) {
-            staff.post("/api/staff/appointments/" + id + "/checkin", body()).expectStatus(200);
+            checkIn(staff, id).expectStatus(200);
             callIn(clinic, id);
             orderTreatment(clinic, id);
         }

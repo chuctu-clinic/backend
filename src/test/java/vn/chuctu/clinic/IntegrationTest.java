@@ -71,21 +71,65 @@ public abstract class IntegrationTest {
         return client().staff("admin@chuctu.vn");
     }
 
+    private Long doctorId;
+    private Long technicianId;
+    private int apptSeq;
+
+    /** Bác sĩ mặc định được lễ tân giao khám (database test không seed bác sĩ, tạo khi cần lần đầu). */
+    protected long doctorId() {
+        if (doctorId == null) doctorId = createUser("DOCTOR").getId();
+        return doctorId;
+    }
+
+    /** Kỹ thuật viên mặc định được bác sĩ giao điều trị (tạo khi cần lần đầu). */
+    protected long technicianId() {
+        if (technicianId == null) technicianId = createUser("TECHNICIAN").getId();
+        return technicianId;
+    }
+
+    /** Lễ tân (hoặc Quản trị viên) check-in phiếu này và giao cho bác sĩ mặc định. */
+    protected TestClient.Result checkIn(TestClient staff, long appointmentId) {
+        return checkIn(staff, appointmentId, doctorId());
+    }
+
+    /** Lễ tân (hoặc Quản trị viên) check-in phiếu này và giao cho bác sĩ đã chọn. */
+    protected TestClient.Result checkIn(TestClient staff, long appointmentId, long doctorId) {
+        return staff.post("/api/staff/appointments/" + appointmentId + "/checkin", TestClient.body("doctorId", String.valueOf(doctorId)));
+    }
+
+    /** Phiếu hôm nay (giờ Việt Nam) khung 08:00 của một hồ sơ mới, tạo thẳng trong database. */
+    protected long todayAppointmentInDb(String name) {
+        apptSeq++;
+        java.time.LocalDate today = vn.chuctu.clinic.common.VnTime.today(java.time.Instant.now());
+        Long staffId = jdbc.queryForObject("SELECT id FROM users WHERE role = 'RECEPTIONIST' LIMIT 1", Long.class);
+        jdbc.update("INSERT INTO patients (patient_code, full_name, phone, created_at, updated_at) VALUES (?, ?, ?, UTC_TIMESTAMP(3), UTC_TIMESTAMP(3))",
+                "CT-BN-I-" + apptSeq, name, "09170000" + String.format("%02d", apptSeq));
+        Long patientId = jdbc.queryForObject("SELECT id FROM patients WHERE patient_code = ?", Long.class, "CT-BN-I-" + apptSeq);
+        jdbc.update("INSERT INTO appointments (ticket_code, patient_id, service_type, slot_date, slot_start, expected_time, source, "
+                + "created_by, created_at, updated_at) VALUES (?, ?, 'CHAM_CUU', ?, '08:00', ?, 'ONLINE', ?, ?, UTC_TIMESTAMP(3))",
+                "CT-PK-I-" + apptSeq, patientId, today, java.sql.Timestamp.from(vn.chuctu.clinic.common.VnTime.slotInstant(today, "08:00")), staffId,
+                java.sql.Timestamp.from(java.time.Instant.now().minusSeconds(3 * 86400)));
+        return jdbc.queryForObject("SELECT id FROM appointments WHERE ticket_code = ?", Long.class, "CT-PK-I-" + apptSeq);
+    }
+
     /** Bác sĩ (hoặc Quản trị viên) gọi người đã check-in của phiếu này vào khám sơ bộ. */
     protected void callIn(TestClient doctor, long appointmentId) {
         long checkinId = jdbc.queryForObject("SELECT id FROM checkins WHERE appointment_id = ? AND status = 'WAITING'", Long.class, appointmentId);
         doctor.post("/api/staff/exam/" + checkinId + "/call", TestClient.body()).expectStatus(200);
     }
 
-    /** Bác sĩ (hoặc Quản trị viên) chỉ định điều trị cho người đang khám sơ bộ của phiếu này. */
+    /** Bác sĩ (hoặc Quản trị viên) chỉ định điều trị cho người đang khám sơ bộ của phiếu này, giao kỹ thuật viên mặc định. */
     protected void orderTreatment(TestClient doctor, long appointmentId) {
         long checkinId = jdbc.queryForObject("SELECT id FROM checkins WHERE appointment_id = ? AND status = 'EXAMINING'", Long.class, appointmentId);
         doctor.post("/api/staff/exam/" + checkinId + "/order", TestClient.body("treatmentKinds", List.of("CHAM_CUU"), "symptoms", "Đau lưng",
-                "pulse", "78", "bloodPressure", "130/80", "prelimDiagnosis", "Đau thắt lưng", "treatmentOrder", "Châm vùng thắt lưng")).expectStatus(200);
+                "pulse", "78", "bloodPressure", "130/80", "prelimDiagnosis", "Đau thắt lưng", "treatmentOrder", "Châm vùng thắt lưng",
+                "technicianId", String.valueOf(technicianId()))).expectStatus(200);
     }
 
     @BeforeEach
     void resetDatabaseAndClocks() {
+        doctorId = null;
+        technicianId = null;
         wipeAllTables();
         seeder.run(false);
         clock.reset();

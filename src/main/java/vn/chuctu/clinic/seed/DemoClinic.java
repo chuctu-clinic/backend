@@ -438,11 +438,13 @@ public class DemoClinic {
                     "IN_ROOM", seats[i], now.minusMillis((5 + i * 9L) * MIN), null);
             // Người đang ở chỗ điều trị đã được bác sĩ khám sơ bộ (đủ các mục bắt buộc) và chỉ định
             loadStaff();
+            // Bác sĩ giao kỹ thuật viên lúc chỉ định
             jdbc.update("UPDATE checkins SET doctor_id = ?, exam_started_at = ?, symptoms = ?, prelim_diagnosis = ?, prelim_pulse = ?, "
-                    + "prelim_blood_pressure = ?, treatment_kinds = ?, treatment_order = ?, ordered_at = ? WHERE id = ?",
+                    + "prelim_blood_pressure = ?, treatment_kinds = ?, treatment_order = ?, ordered_at = ?, technician_id = ? WHERE id = ?",
                     demoDoctor == null ? null : demoDoctor.getId(), Tx.utc(now.minusMillis((25 + i * 9L) * MIN)),
                     "Đau mỏi cổ vai gáy, cứng cổ khi quay đầu.", "Đau mỏi cổ vai gáy", "78", "130/80", "CHAM_CUU,XOA_BOP_BAM_HUYET",
-                    "Châm cứu vùng cổ vai, xoa bóp 20 phút", Tx.utc(now.minusMillis((10 + i * 9L) * MIN)), checkinId);
+                    "Châm cứu vùng cổ vai, xoa bóp 20 phút", Tx.utc(now.minusMillis((10 + i * 9L) * MIN)),
+                    demoTechnician == null ? null : demoTechnician.getId(), checkinId);
         }
 
         // Đang chờ: 3 người nhóm ưu tiên (đặt trước, đến đúng khung giờ), 3 người nhóm thường (khách đến trực tiếp)
@@ -461,7 +463,10 @@ public class DemoClinic {
             Appt appt = todayAppt(priority ? who : new Who(who.patient(), null), receptionist, today, start, "CHECKED_IN",
                     pick(SERVICES), null);
             long ago = priority ? 30 - i * 8L : 40 - (i - 3) * 9L;
-            makeCheckin(appt, today, now.minusMillis(ago * MIN), priority ? "PRIORITY" : "NORMAL", "WAITING", null, null, null);
+            long waitingId = makeCheckin(appt, today, now.minusMillis(ago * MIN), priority ? "PRIORITY" : "NORMAL", "WAITING", null, null, null);
+            // Lễ tân giao bác sĩ lúc check-in
+            loadStaff();
+            if (demoDoctor != null) jdbc.update("UPDATE checkins SET doctor_id = ? WHERE id = ?", demoDoctor.getId(), waitingId);
         }
 
         // Chưa tới: các khung sau trong ngày, và hai người đặt khung trước nhưng chưa đến

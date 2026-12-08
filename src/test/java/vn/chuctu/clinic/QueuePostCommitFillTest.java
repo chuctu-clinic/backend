@@ -44,7 +44,7 @@ class QueuePostCommitFillTest extends IntegrationTest {
         var staff = clinicStaff();
         staff.put("/api/staff/queue/auto-invite", body("enabled", true)).expectStatus(200);
         long a = todayAppointment();
-        staff.post("/api/staff/appointments/" + a + "/checkin", body()).expectStatus(200);
+        checkIn(staff, a).expectStatus(200);
         callIn(staff, a);
         fillFails();
         orderTreatment(staff, a);
@@ -57,7 +57,7 @@ class QueuePostCommitFillTest extends IntegrationTest {
         var staff = clinicStaff();
         staff.put("/api/staff/queue/auto-invite", body("enabled", false)).expectStatus(200);
         long a = todayAppointment();
-        staff.post("/api/staff/appointments/" + a + "/checkin", body()).expectStatus(200);
+        checkIn(staff, a).expectStatus(200);
         callIn(staff, a);
         orderTreatment(staff, a);
         long checkinId = jdbc.queryForObject("SELECT id FROM checkins WHERE appointment_id = ?", Long.class, a);

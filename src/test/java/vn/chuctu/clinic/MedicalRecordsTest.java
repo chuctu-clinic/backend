@@ -38,7 +38,7 @@ class MedicalRecordsTest extends IntegrationTest {
     /** Đưa người bệnh vào phòng khám rồi lập phiếu kết quả. */
     private Visit completedVisit(TestClient staff, String patientId, Map<String, Object> data) {
         long appt = todayAppointment(patientId);
-        staff.post("/api/staff/appointments/" + appt + "/checkin", body()).expectStatus(200);
+        checkIn(staff, appt).expectStatus(200);
         callIn(staff, appt);
         // Lời khuyên của bác sĩ bắt buộc: test không quan tâm nội dung thì điền sẵn
         Map<String, Object> withAdvice = new java.util.LinkedHashMap<>(data);
@@ -58,7 +58,7 @@ class MedicalRecordsTest extends IntegrationTest {
         var staff = clinicStaff();
         var user = client().registerUser();
         long appt = todayAppointment(user.selfPatientId());
-        staff.post("/api/staff/appointments/" + appt + "/checkin", body()).expectStatus(200);
+        checkIn(staff, appt).expectStatus(200);
         callIn(staff, appt);
         JsonNode err = staff.post("/api/staff/appointments/" + appt + "/record", body("diagnosis", "Đau lưng", "advice", "  "))
                 .expectStatus(400).json().get("error");
@@ -183,7 +183,7 @@ class MedicalRecordsTest extends IntegrationTest {
 
         admin.post("/api/admin/patients/" + patientId + "/unlock", body()).expectStatus(200);
         long appt = todayAppointment(patientId);
-        staff.post("/api/staff/appointments/" + appt + "/checkin", body()).expectStatus(200);
+        checkIn(staff, appt).expectStatus(200);
         callIn(staff, appt);
         admin.post("/api/admin/patients/" + patientId + "/lock", body()).expectStatus(200);
         staff.post("/api/staff/appointments/" + appt + "/record", body("diagnosis", "x")).expectStatus(403);
@@ -300,7 +300,7 @@ class MedicalRecordsTest extends IntegrationTest {
         var staff = clinicStaff();
         var user = client().registerUser();
         long appt = todayAppointment(user.selfPatientId());
-        staff.post("/api/staff/appointments/" + appt + "/checkin", body()).expectStatus(200);
+        checkIn(staff, appt).expectStatus(200);
         callIn(staff, appt);
         Instant fixed = Instant.now().truncatedTo(java.time.temporal.ChronoUnit.SECONDS).plusMillis(123);
         clock.set(fixed);
@@ -338,7 +338,7 @@ class MedicalRecordsTest extends IntegrationTest {
         var staff = clinicStaff();
         var user = client().registerUser();
         long appt = todayAppointment(user.selfPatientId());
-        staff.post("/api/staff/appointments/" + appt + "/checkin", body()).expectStatus(200);
+        checkIn(staff, appt).expectStatus(200);
         callIn(staff, appt);
         Long patientId = jdbc.queryForObject("SELECT patient_id FROM appointments WHERE id = ?", Long.class, appt);
         Long staffId = jdbc.queryForObject("SELECT id FROM users WHERE role = 'RECEPTIONIST'", Long.class);
@@ -417,7 +417,7 @@ class MedicalRecordsTest extends IntegrationTest {
         var staff = clinicStaff();
         var user = client().registerUser();
         long appt = todayAppointment(user.selfPatientId());
-        staff.post("/api/staff/appointments/" + appt + "/checkin", body()).expectStatus(200);
+        checkIn(staff, appt).expectStatus(200);
         callIn(staff, appt);
         var res = staff.post("/api/staff/appointments/" + appt + "/record", body("pulse", "x".repeat(51), "visitDate", "2026-02-30",
                 "treatmentNotes", body("other", "y".repeat(2001)))).expectStatus(400);

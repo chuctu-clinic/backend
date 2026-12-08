@@ -70,7 +70,7 @@ class UserAppointmentsTest extends IntegrationTest {
                 userId, Long.parseLong(patientId), date,
                 java.sql.Timestamp.from(vn.chuctu.clinic.common.VnTime.slotInstant(date, "08:00")), staffId);
         long apptId = jdbc.queryForObject("SELECT id FROM appointments WHERE ticket_code = 'CT-PK-U-1'", Long.class);
-        staff.post("/api/staff/appointments/" + apptId + "/checkin", body()).expectStatus(200);
+        checkIn(staff, apptId).expectStatus(200);
 
         assertThat(hasResult(user)).isFalse();
         var doctor = clinicStaff();

@@ -106,7 +106,7 @@ class QueueTest extends IntegrationTest {
         List<Long> ids = new ArrayList<>();
         for (int i = 0; i < n; i++) ids.add(todayAppointment("Người " + i));
         for (long id : ids) {
-            staff.post("/api/staff/appointments/" + id + "/checkin", body()).expectStatus(200);
+            checkIn(staff, id).expectStatus(200);
             callIn(clinic(), id);
             orderTreatment(clinic(), id);
         }
@@ -132,7 +132,7 @@ class QueueTest extends IntegrationTest {
         long a = todayAppointment("Ngoài Giờ");
         for (String hhmm : List.of("22:00", "07:30", "16:30")) {
             businessClock.set(at(hhmm));
-            var res = staff.post("/api/staff/appointments/" + a + "/checkin", body()).expectStatus(409).json();
+            var res = checkIn(staff, a).expectStatus(409).json();
             assertThat(res.get("error").get("code").stringValue()).isEqualTo("CLOSED");
             assertThat(res.get("error").get("message").stringValue()).contains("8:00 – 16:30");
         }
@@ -140,7 +140,7 @@ class QueueTest extends IntegrationTest {
         assertThat(checkinCount(a)).isZero();
 
         businessClock.set(at("16:29"));
-        staff.post("/api/staff/appointments/" + a + "/checkin", body()).expectStatus(200);
+        checkIn(staff, a).expectStatus(200);
     }
 
     // ---------- Tự huỷ phiếu không đến sau 17:00 ----------
@@ -165,7 +165,7 @@ class QueueTest extends IntegrationTest {
     void chiHuyPhieuChuaDen() {
         var staff = client().staff();
         long checkedIn = todayAppointment("Đã Đến");
-        staff.post("/api/staff/appointments/" + checkedIn + "/checkin", body()).expectStatus(200);
+        checkIn(staff, checkedIn).expectStatus(200);
         long yesterday = todayAppointment("Hôm Qua");
         jdbc.update("UPDATE appointments SET slot_date = ? WHERE id = ?", todayVn().minusDays(1), yesterday);
         long tomorrow = todayAppointment("Ngày Mai");
@@ -220,7 +220,7 @@ class QueueTest extends IntegrationTest {
         var staff = client().staff();
         autoInvite(staff, false);
         long a = todayAppointment("Bệnh nhân A");
-        var res = staff.post("/api/staff/appointments/" + a + "/checkin", body()).expectStatus(200).json();
+        var res = checkIn(staff, a).expectStatus(200).json();
         assertThat(res.get("appointment").get("status").stringValue()).isEqualTo("CHECKED_IN");
         var undo = staff.post("/api/staff/appointments/" + a + "/undo-checkin", body()).expectStatus(200).json();
         assertThat(undo.get("appointment").get("status").stringValue()).isEqualTo("BOOKED");
@@ -233,7 +233,7 @@ class QueueTest extends IntegrationTest {
         var staff = client().staff();
         long a = todayAppointment("Bệnh nhân B");
         staff.post("/api/staff/appointments/" + a + "/cancel", body("reason", "Không đến được")).expectStatus(200);
-        staff.post("/api/staff/appointments/" + a + "/checkin", body()).expectStatus(409);
+        checkIn(staff, a).expectStatus(409);
     }
 
     @Test
@@ -297,8 +297,8 @@ class QueueTest extends IntegrationTest {
         long walkIn = todayAppointment("Khách vãng lai", "COUNTER", "08:00");
         jdbc.update("UPDATE appointments SET created_at = UTC_TIMESTAMP(3) WHERE id = ?", walkIn);
         long booked = todayAppointment("Có phiếu đặt trước");
-        staff.post("/api/staff/appointments/" + walkIn + "/checkin", body()).expectStatus(200);
-        staff.post("/api/staff/appointments/" + booked + "/checkin", body()).expectStatus(200);
+        checkIn(staff, walkIn).expectStatus(200);
+        checkIn(staff, booked).expectStatus(200);
         // Nhóm của người có phiếu phụ thuộc giờ chạy kiểm thử, nên đặt cố định là đến đúng khung giờ
         jdbc.update("UPDATE checkins SET priority_group = 'PRIORITY' WHERE appointment_id = ?", booked);
         var waiting = queueState(staff).get("waiting");
@@ -327,7 +327,7 @@ class QueueTest extends IntegrationTest {
     void suaPhieuKetQua() {
         var staff = clinicStaff();
         long a = todayAppointment("Người sửa phiếu");
-        staff.post("/api/staff/appointments/" + a + "/checkin", body()).expectStatus(200);
+        checkIn(staff, a).expectStatus(200);
         callIn(staff, a);
         var created = staff.post("/api/staff/appointments/" + a + "/record", body("diagnosis", "Đau lưng", "advice", "Nghỉ ngơi")).expectStatus(201).json();
         var updated = staff.put("/api/staff/records/" + created.get("record").get("id").stringValue(),
@@ -346,7 +346,7 @@ class QueueTest extends IntegrationTest {
         long a = todayAppointment("Người bị khoá");
         long patientId = jdbc.queryForObject("SELECT patient_id FROM appointments WHERE id = ?", Long.class, a);
         admin.post("/api/admin/patients/" + patientId + "/lock", body()).expectStatus(200);
-        staff.post("/api/staff/appointments/" + a + "/checkin", body()).expectStatus(403);
+        checkIn(staff, a).expectStatus(403);
         staff.patch("/api/staff/patients/" + patientId, body("fullName", "Tên mới")).expectStatus(403);
         var detail = staff.get("/api/staff/patients/" + patientId).expectStatus(200).json();
         assertThat(detail.get("patient").get("isLocked").booleanValue()).isTrue();
@@ -389,7 +389,7 @@ class QueueTest extends IntegrationTest {
     void phieuKetQuaChiSuaTrong24Gio() {
         var staff = clinicStaff();
         long a = todayAppointment("Người quá hạn sửa");
-        staff.post("/api/staff/appointments/" + a + "/checkin", body()).expectStatus(200);
+        checkIn(staff, a).expectStatus(200);
         callIn(staff, a);
         var created = staff.post("/api/staff/appointments/" + a + "/record", body("diagnosis", "Đau gối", "advice", "Nghỉ ngơi")).expectStatus(201).json();
         String id = created.get("record").get("id").stringValue();
@@ -518,7 +518,7 @@ class QueueTest extends IntegrationTest {
         Long staffId = jdbc.queryForObject("SELECT id FROM users WHERE role = 'RECEPTIONIST'", Long.class);
         long a = insertAppointment(patientId, todayVn(), "ONLINE", "08:00", userId, staffId);
 
-        staff.post("/api/staff/appointments/" + a + "/checkin", body()).expectStatus(200);
+        checkIn(staff, a).expectStatus(200);
         assertThat(apptStatus(a)).isEqualTo("CHECKED_IN");
         assertThat(userStatusOf(user, a)).isEqualTo("BOOKED");
 
@@ -559,7 +559,7 @@ class QueueTest extends IntegrationTest {
 
         // Chỗ vừa nhả dùng lại được
         long late = todayAppointment("Người đến muộn");
-        staff.post("/api/staff/appointments/" + late + "/checkin", body()).expectStatus(200);
+        checkIn(staff, late).expectStatus(200);
         callIn(clinic(), late);
         orderTreatment(clinic(), late);
         q = queueState(staff);
@@ -575,7 +575,7 @@ class QueueTest extends IntegrationTest {
         // Trạng thái không hợp lệ: đã có check-in hiệu lực nhưng phiếu vẫn Chưa đến
         jdbc.update("INSERT INTO checkins (appointment_id, patient_id, visit_date, check_in_time, priority_group, status, created_at) "
                 + "SELECT id, patient_id, slot_date, UTC_TIMESTAMP(3), 'NORMAL', 'COMPLETED', UTC_TIMESTAMP(3) FROM appointments WHERE id = ?", a);
-        var res = staff.post("/api/staff/appointments/" + a + "/checkin", body()).expectStatus(409).json();
+        var res = checkIn(staff, a).expectStatus(409).json();
         assertThat(res.get("error").get("code").stringValue()).isEqualTo("DUPLICATE");
         assertThat(apptStatus(a)).isEqualTo("BOOKED");
         assertThat(checkinCount(a)).isEqualTo(1);
@@ -587,8 +587,8 @@ class QueueTest extends IntegrationTest {
         var staff = client().staff();
         autoInvite(staff, false);
         long a = todayAppointment("Hai lần");
-        staff.post("/api/staff/appointments/" + a + "/checkin", body()).expectStatus(200);
-        var res = staff.post("/api/staff/appointments/" + a + "/checkin", body()).expectStatus(409).json();
+        checkIn(staff, a).expectStatus(200);
+        var res = checkIn(staff, a).expectStatus(409).json();
         assertThat(res.get("error").get("code").stringValue()).isEqualTo("ALREADY_CHECKED_IN");
         assertThat(checkinCount(a)).isEqualTo(1);
     }
@@ -628,7 +628,7 @@ class QueueTest extends IntegrationTest {
         long patientId = Long.parseLong(staff.post("/api/staff/patients", body("fullName", "Khách tại quầy", "dob", "1960-01-01", "gender", "NU", "address", "Hà Nội", "phone", "0915555001"))
                 .expectStatus(201).json().get("patient").get("id").stringValue());
         var created = staff.post("/api/staff/appointments", body("patientId", String.valueOf(patientId), "serviceType", "CHAM_CUU",
-                "slotDate", todayVn().toString(), "slotStart", "11:00", "checkInNow", true)).expectStatus(201).json();
+                "slotDate", todayVn().toString(), "slotStart", "11:00", "checkInNow", true, "doctorId", String.valueOf(doctorId()))).expectStatus(201).json();
         assertThat(created.get("appointment").get("status").stringValue()).isEqualTo("CHECKED_IN");
         assertThat(queueState(staff).get("waitingCount").intValue()).isEqualTo(1);
 
@@ -637,7 +637,7 @@ class QueueTest extends IntegrationTest {
         businessClock.set(at("16:45"));
         int before = jdbc.queryForObject("SELECT COUNT(*) FROM appointments", Integer.class);
         var closed = staff.post("/api/staff/appointments", body("patientId", String.valueOf(other), "serviceType", "CHAM_CUU",
-                "slotDate", todayVn().toString(), "slotStart", "15:00", "checkInNow", true)).expectStatus(409).json();
+                "slotDate", todayVn().toString(), "slotStart", "15:00", "checkInNow", true, "doctorId", String.valueOf(doctorId()))).expectStatus(409).json();
         assertThat(closed.get("error").get("code").stringValue()).isEqualTo("CLOSED");
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM appointments", Integer.class)).isEqualTo(before);
     }

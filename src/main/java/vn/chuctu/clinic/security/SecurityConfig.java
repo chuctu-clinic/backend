@@ -78,7 +78,7 @@ public class SecurityConfig {
                         .requestMatchers("/api/staff/treatment/**", "/api/staff/queue/auto-invite").access(roles("TECHNICIAN", "ADMIN"))
                         // Mọi nhân viên: xem hàng đợi, phiếu khám, hồ sơ và phiếu kết quả; sửa thông tin tài khoản của mình
                         .requestMatchers(HttpMethod.GET, "/api/staff/queue", "/api/staff/appointments/*", "/api/staff/records/*",
-                                "/api/staff/patients/*").access(roles(STAFF))
+                                "/api/staff/patients/*", "/api/staff/staff-options").access(roles(STAFF))
                         .requestMatchers("/api/staff/account/**").access(roles(STAFF))
                         // Bác sĩ xem (không sửa, không thêm) danh sách hồ sơ bệnh nhân (A19, nhóm chốt Q4)
                         .requestMatchers(HttpMethod.GET, "/api/staff/patients").access(roles("RECEPTIONIST", "DOCTOR", "ADMIN"))

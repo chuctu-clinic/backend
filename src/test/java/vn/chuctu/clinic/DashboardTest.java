@@ -96,7 +96,7 @@ class DashboardTest extends IntegrationTest {
         var staff = client().staff();
         client().registerUser();
         long appt = todayAppointment("BOOKED");
-        staff.post("/api/staff/appointments/" + appt + "/checkin", body()).expectStatus(200);
+        checkIn(staff, appt).expectStatus(200);
 
         JsonNode res = admin.get("/api/admin/dashboard").expectStatus(200).json();
         assertThat(res.get("accounts").get("USER").intValue()).isEqualTo(1);
@@ -117,7 +117,7 @@ class DashboardTest extends IntegrationTest {
     void javaDanhSachChoVaBaiViet() {
         var admin = client().staff("admin@chuctu.vn");
         var staff = client().staff();
-        for (int i = 0; i < 6; i++) staff.post("/api/staff/appointments/" + todayAppointment("BOOKED") + "/checkin", body()).expectStatus(200);
+        for (int i = 0; i < 6; i++) checkIn(staff, todayAppointment("BOOKED")).expectStatus(200);
         // Seed đã tạo 4 trang thông tin đã đăng, nhưng Tổng quan không tính trang cố định (A3)
         int publishedBefore = admin.get("/api/admin/dashboard").expectStatus(200).json().get("posts").get("published").intValue();
         assertThat(publishedBefore).isZero();

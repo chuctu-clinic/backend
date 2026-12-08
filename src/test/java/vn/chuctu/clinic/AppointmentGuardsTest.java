@@ -43,7 +43,7 @@ class AppointmentGuardsTest extends IntegrationTest {
         var staff = client().staff();
         clinicStaff().put("/api/staff/queue/auto-invite", body("enabled", false)).expectStatus(200);
         assertThat(user.get("/api/me/appointments/" + id).expectStatus(200).json().at("/appointment/checkedInAt").isNull()).isTrue();
-        staff.post("/api/staff/appointments/" + id + "/checkin", body()).expectStatus(200);
+        checkIn(staff, id).expectStatus(200);
 
         // Người dùng vẫn thấy "Đã đặt lịch" (BR.17) nhưng biết đã được tiếp nhận
         var mine = user.get("/api/me/appointments/" + id).expectStatus(200).json().get("appointment");
@@ -62,7 +62,7 @@ class AppointmentGuardsTest extends IntegrationTest {
         long id = todayAppointmentOf(user.selfPatientId());
         var staff = client().staff();
         clinicStaff().put("/api/staff/queue/auto-invite", body("enabled", false)).expectStatus(200);
-        staff.post("/api/staff/appointments/" + id + "/checkin", body()).expectStatus(200);
+        checkIn(staff, id).expectStatus(200);
         callIn(clinicStaff(), id);
         orderTreatment(clinicStaff(), id);
         clinicStaff().post("/api/staff/treatment/invite", body()).expectStatus(200);
@@ -107,7 +107,7 @@ class AppointmentGuardsTest extends IntegrationTest {
         String patientId = staff.post("/api/staff/patients", body("fullName", "Khách Ngày Mai", "dob", "1960-01-01", "gender", "NU", "address", "Hà Nội", "phone", "0915666001"))
                 .expectStatus(201).json().at("/patient/id").asString();
         var res = staff.post("/api/staff/appointments", body("patientId", patientId, "serviceType", "CHAM_CUU",
-                "slotDate", BookingTest.futureDate(1), "slotStart", "09:00", "checkInNow", true)).expectStatus(409).json();
+                "slotDate", BookingTest.futureDate(1), "slotStart", "09:00", "checkInNow", true, "doctorId", String.valueOf(doctorId()))).expectStatus(409).json();
         assertThat(res.at("/error/code").asString()).isEqualTo("WRONG_DAY");
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM appointments WHERE patient_id = ?", Integer.class, Long.parseLong(patientId)))
                 .isZero();
