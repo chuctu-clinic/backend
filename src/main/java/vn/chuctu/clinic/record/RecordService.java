@@ -388,4 +388,51 @@ public class RecordService {
         }
         return viewsFor(records.listOwned(user.getId(), only)).stream().map(RecordService::forUser).toList();
     }
+
+    /**
+     * Tổng hợp hồ sơ bệnh án (trang mở từ mã QR): các lần khám đã kết luận của hồ sơ, mới nhất trước, mỗi lần kèm phần tiếp nhận,
+     * khám lâm sàng, chỉ định và báo cáo điều trị của lượt check-in. Nơi gọi đã kiểm hồ sơ thuộc tài khoản đang đăng nhập.
+     */
+    @Transactional(readOnly = true)
+    public Map<String, Object> patientSummary(long patientId, Map<String, Object> patientView) {
+        List<MedicalRecord> list = records.findByPatientIdOrderByVisitDateDescCreatedAtDescIdDesc(patientId);
+        Map<Long, Checkin> checkinMap = new HashMap<>();
+        List<Long> checkinIds = list.stream().map(MedicalRecord::getCheckinId).filter(Objects::nonNull).toList();
+        for (Checkin c : checkins.findAllById(checkinIds)) checkinMap.put(c.getId(), c);
+        List<Map<String, Object>> views = viewsFor(list);
+        List<Map<String, Object>> visits = new ArrayList<>();
+        for (int i = 0; i < list.size(); i++) {
+            Map<String, Object> view = forUser(views.get(i));
+            Long checkinId = list.get(i).getCheckinId();
+            view.put("checkin", checkinId == null ? null : checkinSummary(checkinMap.get(checkinId)));
+            visits.add(view);
+        }
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("patient", patientView);
+        out.put("medicalHistory", visits.isEmpty() ? null : visits.get(0).get("medicalHistory"));
+        out.put("visits", visits);
+        return out;
+    }
+
+    /** Phần tiếp nhận và điều trị của một lượt cho bệnh nhân xem: không có mã nhân viên. */
+    private static Map<String, Object> checkinSummary(Checkin c) {
+        if (c == null) return null;
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("checkInTime", c.getCheckInTime());
+        out.put("symptoms", c.getSymptoms());
+        out.put("prelimDiagnosis", c.getPrelimDiagnosis());
+        out.put("prelimPulse", c.getPrelimPulse());
+        out.put("prelimBloodPressure", c.getPrelimBloodPressure());
+        out.put("treatmentKinds", QueueService.kinds(c.getTreatmentKinds()));
+        out.put("treatmentOrder", c.getTreatmentOrder());
+        out.put("treatmentOther", c.getTreatmentOther());
+        out.put("orderedAt", c.getOrderedAt());
+        out.put("reportAcupuncture", c.getReportAcupuncture());
+        out.put("reportAcupressure", c.getReportAcupressure());
+        out.put("reportPhysio", c.getReportPhysio());
+        out.put("reportOther", c.getReportOther());
+        out.put("reportNote", c.getReportNote());
+        out.put("treatedAt", c.getTreatedAt());
+        return out;
+    }
 }

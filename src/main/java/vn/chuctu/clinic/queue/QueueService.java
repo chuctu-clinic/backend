@@ -568,7 +568,7 @@ public class QueueService {
         return out;
     }
 
-    private static List<String> kinds(String csv) {
+    public static List<String> kinds(String csv) {
         return csv == null || csv.isEmpty() ? List.of() : List.of(csv.split(","));
     }
 

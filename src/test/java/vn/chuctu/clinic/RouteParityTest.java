@@ -47,6 +47,7 @@ class RouteParityTest extends IntegrationTest {
             "POST /api/me/patients",
             "GET /api/me/patients/{}",
             "PATCH /api/me/patients/{}",
+            "GET /api/me/patients/{}/summary",
             "DELETE /api/me/patients/{}",
             "GET /api/me/availability",
             "POST /api/me/appointments",
@@ -135,9 +136,9 @@ class RouteParityTest extends IntegrationTest {
     }
 
     @Test
-    @DisplayName("[java] đủ 85 endpoint: đọc RequestMappingHandlerMapping, so với danh sách ghi cứng từ routes/*.routes.js cộng quy trình bác sĩ và kỹ thuật viên")
-    void du85Endpoint() {
-        assertThat(NODE_ROUTES).hasSize(85).doesNotHaveDuplicates();
+    @DisplayName("[java] đủ 86 endpoint: đọc RequestMappingHandlerMapping, so với danh sách ghi cứng từ routes/*.routes.js cộng quy trình bác sĩ và kỹ thuật viên")
+    void du86Endpoint() {
+        assertThat(NODE_ROUTES).hasSize(86).doesNotHaveDuplicates();
         Set<String> expected = new TreeSet<>(NODE_ROUTES);
         Set<String> actual = javaRoutes();
 
@@ -147,7 +148,7 @@ class RouteParityTest extends IntegrationTest {
         extra.removeAll(expected);
         assertThat(missing).as("Node có nhưng Java thiếu").isEmpty();
         assertThat(extra).as("Java có nhưng Node không có").isEmpty();
-        assertThat(actual).hasSize(85);
+        assertThat(actual).hasSize(86);
     }
 
     @Test

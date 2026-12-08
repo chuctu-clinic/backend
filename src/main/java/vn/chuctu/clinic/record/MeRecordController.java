@@ -7,6 +7,9 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
+import vn.chuctu.clinic.account.User;
+import vn.chuctu.clinic.patient.Patient;
+import vn.chuctu.clinic.patient.PatientService;
 import vn.chuctu.clinic.security.CurrentUser;
 
 /**
@@ -18,10 +21,12 @@ import vn.chuctu.clinic.security.CurrentUser;
 public class MeRecordController {
 
     private final RecordService records;
+    private final PatientService patients;
     private final CurrentUser currentUser;
 
-    public MeRecordController(RecordService records, CurrentUser currentUser) {
+    public MeRecordController(RecordService records, PatientService patients, CurrentUser currentUser) {
         this.records = records;
+        this.patients = patients;
         this.currentUser = currentUser;
     }
 
@@ -34,5 +39,13 @@ public class MeRecordController {
     Map<String, Object> history(@RequestParam(required = false) String patientId) {
         List<Map<String, Object>> items = records.listUserHistory(currentUser.require(), patientId);
         return Map.of("items", items);
+    }
+
+    /** Tổng hợp hồ sơ bệnh án của một hồ sơ thuộc tài khoản (trang mở từ mã QR); hồ sơ của tài khoản khác thì 404. */
+    @GetMapping("/patients/{id}/summary")
+    Map<String, Object> summary(@PathVariable long id) {
+        User user = currentUser.require();
+        Patient patient = patients.getOwnProfile(user.getId(), id);
+        return records.patientSummary(patient.getId(), patients.toPublic(patient));
     }
 }
