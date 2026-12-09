@@ -71,6 +71,24 @@ public class DutyRosterService {
         return out;
     }
 
+    /** Những người của một vai trò đang trực ca hiện tại. shift null khi ngoài giờ; scheduled false khi ca chưa xếp ai (hoặc ngoài giờ). */
+    public record OnDuty(boolean scheduled, Shift shift, Set<Long> userIds) {}
+
+    /** Người đang trực ở ca hiện tại (theo Clock) của vai trò role; chỉ tính tài khoản đang hoạt động và đúng vai trò. */
+    @Transactional(readOnly = true)
+    public OnDuty onDuty(String role) {
+        Shift shift = Shift.at(clock.instant()).orElse(null);
+        if (shift == null) return new OnDuty(false, null, Set.of());
+        LocalDate today = VnTime.today(clock.instant());
+        Set<Long> ids = new LinkedHashSet<>();
+        Set<Long> inRole = new HashSet<>();
+        for (User u : users.findByRoleAndActiveTrueOrderByFullNameAsc(role)) inRole.add(u.getId());
+        for (DutyShift d : shifts.findByDutyDateAndShift(today, shift.name())) {
+            if (inRole.contains(d.getUserId())) ids.add(d.getUserId());
+        }
+        return new OnDuty(!ids.isEmpty(), shift, ids);
+    }
+
     /** Mọi tài khoản đang hoạt động xếp lịch được. */
     public List<Map<String, Object>> candidates() {
         return users.findByRoleInAndActiveTrue(ROSTER_ROLES).stream().sorted(ORDER).map(DutyRosterService::person).toList();
