@@ -66,12 +66,12 @@ class SchemaTest extends IntegrationTest {
     }
 
     @Test
-    @DisplayName("[java] có đủ 13 bảng của thiết kế")
-    void co_du_13_bang() {
+    @DisplayName("[java] có đủ 14 bảng của thiết kế")
+    void co_du_14_bang() {
         List<String> tables = jdbc.queryForList("SELECT table_name FROM information_schema.tables "
                 + "WHERE table_schema = DATABASE() AND table_type = 'BASE TABLE' AND table_name <> 'flyway_schema_history' "
                 + "ORDER BY table_name", String.class);
-        assertEquals(List.of("appointments", "checkins", "counters", "medical_record_edits", "medical_records", "patients",
+        assertEquals(List.of("appointments", "checkins", "counters", "duty_shifts", "medical_record_edits", "medical_records", "patients",
                 "posts", "settings", "slot_counters", "trusted_devices", "uploads", "users", "verification_codes"), tables);
     }
 
