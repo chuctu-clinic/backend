@@ -1,6 +1,7 @@
 package vn.chuctu.clinic.account;
 
 import java.time.Instant;
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import org.springframework.data.domain.Page;
@@ -23,6 +24,9 @@ public interface UserRepository extends JpaRepository<User, Long> {
 
     /** Nhân viên đang hoạt động của một vai trò, để chọn người phụ trách bệnh nhân. */
     List<User> findByRoleAndActiveTrueOrderByFullNameAsc(String role);
+
+    /** Tài khoản đang hoạt động thuộc các vai trò cho trước (xếp lịch trực). */
+    List<User> findByRoleInAndActiveTrue(Collection<String> roles);
 
     /** Chỉ cập nhật họ tên, không ghi đè các cột khác mà thao tác khác có thể vừa đổi. */
     @Transactional

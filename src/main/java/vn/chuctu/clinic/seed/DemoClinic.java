@@ -23,6 +23,7 @@ import vn.chuctu.clinic.common.Counters;
 import vn.chuctu.clinic.common.Rules;
 import vn.chuctu.clinic.common.Tx;
 import vn.chuctu.clinic.common.VnTime;
+import vn.chuctu.clinic.duty.Shift;
 import vn.chuctu.clinic.patient.Patient;
 import vn.chuctu.clinic.patient.PatientService;
 import vn.chuctu.clinic.patient.PatientService.PatientInput;
@@ -453,6 +454,49 @@ public class DemoClinic {
                 "CHAM_CUU,XOA_BOP_BAM_HUYET", "Châm cứu vùng cổ vai, xoa bóp 20 phút", Tx.utc(orderedAt), idOf(technician), checkinId);
     }
 
+    /**
+     * Lịch trực mẫu: điền mọi ô của tuần trước và tuần này (tuần sau để trống). Mỗi ô có 1 tiếp tân, 1-2 bác sĩ, 1-2 kỹ thuật
+     * viên, xoay vòng theo thứ tự tài khoản. Ô của ca hiện tại luôn thiếu ít nhất một bác sĩ và một kỹ thuật viên (khi có từ 2
+     * người mỗi vai trò) để thử được việc lọc theo ca trực.
+     */
+    private void dutyRoster(LocalDate today, Instant now, User receptionist) {
+        List<User> staff = users.findAll().stream().filter(User::isActive).sorted(java.util.Comparator.comparing(User::getId)).toList();
+        List<User> doctors = staff.stream().filter(u -> "DOCTOR".equals(u.getRole())).toList();
+        List<User> technicians = staff.stream().filter(u -> "TECHNICIAN".equals(u.getRole())).toList();
+        List<User> receptionists = staff.stream().filter(u -> "RECEPTIONIST".equals(u.getRole())).toList();
+        if (receptionists.isEmpty() && receptionist != null) receptionists = List.of(receptionist);
+        Shift current = Shift.at(now).orElse(null);
+        LocalDate monday = Shift.weekStart(today).minusDays(7);
+        int k = 0;
+        for (int d = 0; d < 14; d++) {
+            LocalDate day = monday.plusDays(d);
+            for (Shift shift : Shift.values()) {
+                boolean isCurrent = day.equals(today) && shift == current;
+                dutyCell(day, shift, rotate(doctors, k, isCurrent));
+                dutyCell(day, shift, rotate(technicians, k + 1, isCurrent));
+                if (!receptionists.isEmpty()) dutyCell(day, shift, List.of(receptionists.get(k % receptionists.size())));
+                k++;
+            }
+        }
+    }
+
+    /** 1 hoặc 2 người liên tiếp trong danh sách vòng tròn; ô ca hiện tại không lấy hết khi danh sách có từ 2 người. */
+    private static List<User> rotate(List<User> all, int k, boolean isCurrent) {
+        if (all.isEmpty()) return List.of();
+        int n = Math.min(1 + k % 2, all.size());
+        if (isCurrent && all.size() >= 2) n = Math.min(n, all.size() - 1);
+        List<User> out = new ArrayList<>();
+        for (int i = 0; i < n; i++) out.add(all.get((k + i) % all.size()));
+        return out;
+    }
+
+    private void dutyCell(LocalDate day, Shift shift, List<User> people) {
+        for (User u : people) {
+            jdbc.update("INSERT INTO duty_shifts (duty_date, shift, user_id, created_at) VALUES (?, ?, ?, UTC_TIMESTAMP(3))", day,
+                    shift.name(), u.getId());
+        }
+    }
+
     public void seed(User receptionist) {
         state = 20261021;
         // Bean dùng lại giữa các lần seed (DB có thể vừa xoá và tạo lại): đọc lại tài khoản Bác sĩ, Kỹ thuật viên
@@ -460,6 +504,7 @@ public class DemoClinic {
         visitHistoryTurn = 0;
         Instant now = now();
         LocalDate today = VnTime.today(now);
+        dutyRoster(today, now, receptionist);
         String cur = currentSlot(now);
         int curIdx = SLOTS.indexOf(cur);
         List<String> earlier = SLOTS.subList(0, Math.max(1, curIdx));

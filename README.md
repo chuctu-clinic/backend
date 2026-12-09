@@ -97,6 +97,10 @@ Chỉ có khi chạy ở máy (không phải production). Đổi được bằng
 | --- | --- | --- | --- |
 | Admin | `/noi-bo/dang-nhap` | `admin@chuctu.vn` hoặc `0900000001` | `ChucTu@2026` |
 | Tiếp tân | `/noi-bo/dang-nhap` | `letan@chuctu.vn` hoặc `0900000002` | `ChucTu@2026` |
+| Bác sĩ | `/noi-bo/dang-nhap` | `bacsi@chuctu.vn` hoặc `0900000003` | `ChucTu@2026` |
+| Kỹ thuật viên | `/noi-bo/dang-nhap` | `ktv@chuctu.vn` hoặc `0900000004` | `ChucTu@2026` |
+| Bác sĩ 2 | `/noi-bo/dang-nhap` | `bacsi2@chuctu.vn` hoặc `0900000005` (chỉ có ở chế độ demo) | `ChucTu@2026` |
+| Kỹ thuật viên 2 | `/noi-bo/dang-nhap` | `ktv2@chuctu.vn` hoặc `0900000006` (chỉ có ở chế độ demo) | `ChucTu@2026` |
 | Người dùng | `/dang-nhap` | Số `0987654321` (chỉ có ở chế độ demo) hoặc tự đăng ký | Không dùng mật khẩu |
 
 Người dùng đăng nhập bằng số điện thoại và mã 6 số. Khi `SMS_PROVIDER=console`, mã hiện ngay trên màn hình nhập mã và trong log server.
@@ -325,6 +329,14 @@ Mọi quy tắc đều được kiểm tra ở server. Giao diện ẩn hay hi�
 
 **Khám và chỉ định**
 - Khi chỉ định điều trị, bác sĩ phải nhập triệu chứng, mạch, huyết áp, chẩn đoán ban đầu, ghi chú cho kỹ thuật viên và chọn ít nhất một kỹ thuật. Tiền sử bệnh không bắt buộc.
+
+**Lịch trực**
+- Mỗi ngày hai ca theo giờ Việt Nam: Sáng 8:00–12:00, Chiều 12:00–16:30. Ô lịch là một ca của một ngày, gồm bác sĩ, kỹ thuật viên và tiếp tân đang hoạt động.
+- Khi check-in, ô chọn bác sĩ chỉ có các bác sĩ đang trực ca hiện tại; khi chỉ định điều trị, ô chọn kỹ thuật viên cũng vậy. Khi ca đã có lịch, server từ chối người không trực ca đó.
+- Ca hiện tại chưa xếp bác sĩ (hay kỹ thuật viên) nào, hoặc đang ngoài giờ trực, thì không lọc: hiện tất cả kèm dòng cảnh báo.
+- Tiếp tân chỉ sửa được lịch của hôm nay; Admin sửa được mọi ngày từ hôm nay trở đi. Ngày đã qua bị khoá với mọi người.
+- Admin chép được lịch tuần trước sang tuần đang xem: chỉ điền các ô còn trống, bỏ ngày đã qua và người đã bị khoá.
+- Đổi lịch trực không ảnh hưởng bệnh nhân đã được giao cho bác sĩ hay kỹ thuật viên.
 
 **Phiếu kết quả**
 - Bắt buộc có chẩn đoán và lời khuyên của bác sĩ; khi sửa phiếu không được xoá trống hai ô này.
