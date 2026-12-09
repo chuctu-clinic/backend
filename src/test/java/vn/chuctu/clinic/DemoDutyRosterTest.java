@@ -27,9 +27,10 @@ class DemoDutyRosterTest extends IntegrationTest {
     @DisplayName("[java] seed demo điền lịch trực tuần trước và tuần này, tuần sau để trống")
     void seed_demo_dien_lich_truc() {
         User d1 = createUser("DOCTOR");
-        User d2 = createUser("DOCTOR");
         User t1 = createUser("TECHNICIAN");
-        User t2 = createUser("TECHNICIAN");
+        // Bác sĩ và KTV thứ hai do demo tự tạo (như khi chạy profile demo)
+        seeder.seedExtraDutyStaff();
+        seeder.seedExtraDutyStaff();
         Instant at = VnTime.slotInstant(VnTime.today(Instant.now()), "09:00");
         clock.set(at);
         businessClock.set(at);
@@ -38,6 +39,9 @@ class DemoDutyRosterTest extends IntegrationTest {
         demoClinic.seed(receptionist);
 
         LocalDate today = VnTime.today(at);
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM users WHERE role='DOCTOR' AND is_active=1", Integer.class)).isEqualTo(2);
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM users WHERE role='TECHNICIAN' AND is_active=1", Integer.class))
+                .isEqualTo(2);
         LocalDate thisWeek = Shift.weekStart(today);
         for (int i = -7; i < 7; i++) {
             LocalDate day = thisWeek.plusDays(i);

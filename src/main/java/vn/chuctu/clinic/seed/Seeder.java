@@ -230,6 +230,14 @@ public class Seeder {
                 publishedAt == null ? null : Tx.utc(publishedAt), Tx.utc(now), Tx.utc(now));
     }
 
+    /** Thêm bác sĩ và kỹ thuật viên thứ hai cho demo, cùng mật khẩu mẫu với các tài khoản nội bộ khác. */
+    public void seedExtraDutyStaff() {
+        ensureStaff(config, new SeedAccount("0900000005", "bacsi2@chuctu.vn", "Lê Minh Tuấn", config.seedDoctor.password()),
+                "DOCTOR", "SEED_DOCTOR", false);
+        ensureStaff(config, new SeedAccount("0900000006", "ktv2@chuctu.vn", "Võ Thị Lan", config.seedTechnician.password()),
+                "TECHNICIAN", "SEED_TECHNICIAN", false);
+    }
+
     private void seedDemo(User admin, User receptionist) {
         if (users.existsByPhone("0912345678")) return;
         LocalDate today = vn.chuctu.clinic.common.VnTime.today(clock.instant());
@@ -269,6 +277,8 @@ public class Seeder {
             demoClinic.appointment(p, null, receptionist, today, (String) w[3], (String) w[4], "COUNTER");
         }
         // Lịch trong ngày, hàng đợi, lịch sử khám… cho khu Tiếp tân và Admin
+        // Demo cần từ 2 bác sĩ và 2 kỹ thuật viên để thấy ô chọn bị lọc theo ca trực (kiểm thử không tạo thêm)
+        if (!config.isTest) seedExtraDutyStaff();
         demoClinic.seed(receptionist);
     }
 }
