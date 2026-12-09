@@ -5,12 +5,17 @@ import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 import vn.chuctu.clinic.account.User;
 import vn.chuctu.clinic.account.UserRepository;
+import vn.chuctu.clinic.common.Errors;
 import vn.chuctu.clinic.common.VnTime;
 
 /** Xem lịch trực theo tuần và danh sách nhân viên xếp được lịch. */
@@ -69,6 +74,68 @@ public class DutyRosterService {
     /** Mọi tài khoản đang hoạt động xếp lịch được. */
     public List<Map<String, Object>> candidates() {
         return users.findByRoleInAndActiveTrue(ROSTER_ROLES).stream().sorted(ORDER).map(DutyRosterService::person).toList();
+    }
+
+    /**
+     * Thay toàn bộ người của một ô lịch. Thứ tự kiểm: ngày đã qua, quyền của tiếp tân (chỉ hôm nay), rồi người xếp được.
+     * userIds null là rỗng, id lặp chỉ tính một lần.
+     */
+    @Transactional
+    public Map<String, Object> replaceCell(User actor, LocalDate date, Shift shift, List<Long> userIds) {
+        LocalDate today = VnTime.today(clock.instant());
+        if (date.isBefore(today)) throw Errors.conflict("Không sửa được lịch trực của ngày đã qua.", "PAST_DATE");
+        if ("RECEPTIONIST".equals(actor.getRole()) && !date.equals(today)) {
+            throw Errors.forbidden("Tiếp tân chỉ sửa được lịch trực của hôm nay.");
+        }
+        Set<Long> wanted = userIds == null ? Set.of() : new LinkedHashSet<>(userIds);
+        Map<Long, User> eligible = new HashMap<>();
+        for (User u : users.findByRoleInAndActiveTrue(ROSTER_ROLES)) eligible.put(u.getId(), u);
+        for (Long id : wanted) {
+            if (!eligible.containsKey(id)) {
+                throw Errors.validation(Map.of("userIds", "Có nhân viên không xếp lịch trực được."));
+            }
+        }
+        shifts.deleteByDutyDateAndShift(date, shift.name());
+        shifts.flush();
+        for (Long id : wanted) shifts.save(row(date, shift, id));
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("date", date.toString());
+        out.put("shift", shift.name());
+        out.put("staff", wanted.stream().map(eligible::get).sorted(ORDER).map(DutyRosterService::person).toList());
+        return out;
+    }
+
+    /** Chép lịch tuần trước sang tuần chứa anyDay: bỏ ngày đã qua và ô đã có người; trả số ô đã điền. */
+    @Transactional
+    public int copyWeek(LocalDate anyDay) {
+        LocalDate today = VnTime.today(clock.instant());
+        LocalDate start = Shift.weekStart(anyDay);
+        Set<Long> eligible = new HashSet<>();
+        for (User u : users.findByRoleInAndActiveTrue(ROSTER_ROLES)) eligible.add(u.getId());
+        int filled = 0;
+        for (int i = 0; i < 7; i++) {
+            LocalDate date = start.plusDays(i);
+            if (date.isBefore(today)) continue;
+            for (Shift shift : Shift.values()) {
+                if (!shifts.findByDutyDateAndShift(date, shift.name()).isEmpty()) continue;
+                Set<Long> source = new LinkedHashSet<>();
+                for (DutyShift d : shifts.findByDutyDateAndShift(date.minusDays(7), shift.name())) {
+                    if (eligible.contains(d.getUserId())) source.add(d.getUserId());
+                }
+                if (source.isEmpty()) continue;
+                for (Long id : source) shifts.save(row(date, shift, id));
+                filled++;
+            }
+        }
+        return filled;
+    }
+
+    private static DutyShift row(LocalDate date, Shift shift, Long userId) {
+        DutyShift d = new DutyShift();
+        d.setDutyDate(date);
+        d.setShift(shift.name());
+        d.setUserId(userId);
+        return d;
     }
 
     private static Map<String, Object> person(User u) {
