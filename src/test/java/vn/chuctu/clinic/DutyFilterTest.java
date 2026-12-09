@@ -132,7 +132,7 @@ class DutyFilterTest extends IntegrationTest {
     void caChuaXepThiHienTatCa() {
         roster("MORNING", doctorId());
         long extra = createUser("TECHNICIAN").getId();
-        long first = technicianId();
+        technicianId(); // kỹ thuật viên mặc định: tổng cộng hai người, ca chưa xếp ai
         JsonNode json = options("TECHNICIAN").json();
         assertThat(json.get("scheduled").asBoolean()).isFalse();
         assertThat(json.get("staff")).hasSize(2);
@@ -141,7 +141,6 @@ class DutyFilterTest extends IntegrationTest {
         checkIn(reception, appt).expectStatus(200);
         callIn(doctor, appt);
         order(doctor, appt, extra).expectStatus(200);
-        assertThat(first).isNotEqualTo(extra);
     }
 
     @Test

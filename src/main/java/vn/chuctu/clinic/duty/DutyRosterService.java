@@ -1,5 +1,6 @@
 package vn.chuctu.clinic.duty;
 
+import java.text.Collator;
 import java.time.Clock;
 import java.time.LocalDate;
 import java.util.ArrayList;
@@ -9,6 +10,7 @@ import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import org.springframework.stereotype.Service;
@@ -25,9 +27,12 @@ public class DutyRosterService {
     /** Vai trò xếp được lịch trực, cũng là thứ tự hiển thị trong một ô. */
     public static final List<String> ROSTER_ROLES = List.of("DOCTOR", "TECHNICIAN", "RECEPTIONIST");
 
+    /** So tên theo thứ tự tiếng Việt ("Đặng" đứng trước "Võ"), không theo mã ký tự. */
+    private static final Collator VI = Collator.getInstance(Locale.forLanguageTag("vi"));
+
     private static final Comparator<User> ORDER = Comparator
             .comparingInt((User u) -> ROSTER_ROLES.indexOf(u.getRole()))
-            .thenComparing(User::getFullName, Comparator.nullsLast(Comparator.naturalOrder()));
+            .thenComparing(User::getFullName, Comparator.nullsLast((String a, String b) -> VI.compare(a, b)));
 
     private final DutyShiftRepository shifts;
     private final UserRepository users;
@@ -123,13 +128,21 @@ public class DutyRosterService {
         return out;
     }
 
-    /** Chép lịch tuần trước sang tuần chứa anyDay: bỏ ngày đã qua và ô đã có người; trả số ô đã điền. */
+    /** Kết quả chép tuần: copied là số ô đã điền, source là số ô của tuần trước có ít nhất một người xếp được. */
+    public record CopyResult(int copied, int source) {}
+
+    /** Chép lịch tuần trước sang tuần chứa anyDay: bỏ ngày đã qua và ô đã có người. */
     @Transactional
-    public int copyWeek(LocalDate anyDay) {
+    public CopyResult copyWeek(LocalDate anyDay) {
         LocalDate today = VnTime.today(clock.instant());
         LocalDate start = Shift.weekStart(anyDay);
         Set<Long> eligible = new HashSet<>();
         for (User u : users.findByRoleInAndActiveTrue(ROSTER_ROLES)) eligible.add(u.getId());
+        // Đếm ô nguồn để giao diện phân biệt "tuần trước chưa có lịch" với "không còn ô trống để chép"
+        Set<String> sourceCells = new HashSet<>();
+        for (DutyShift d : shifts.findByDutyDateBetween(start.minusDays(7), start.minusDays(1))) {
+            if (eligible.contains(d.getUserId())) sourceCells.add(d.getDutyDate() + "|" + d.getShift());
+        }
         int filled = 0;
         for (int i = 0; i < 7; i++) {
             LocalDate date = start.plusDays(i);
@@ -145,7 +158,7 @@ public class DutyRosterService {
                 filled++;
             }
         }
-        return filled;
+        return new CopyResult(filled, sourceCells.size());
     }
 
     private static DutyShift row(LocalDate date, Shift shift, Long userId) {

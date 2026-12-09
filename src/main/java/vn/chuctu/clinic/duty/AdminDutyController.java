@@ -16,9 +16,10 @@ public class AdminDutyController {
         this.roster = roster;
     }
 
-    /** Chép lịch của tuần trước sang tuần chứa ngày week, chỉ điền các ô còn trống. */
+    /** Chép lịch của tuần trước sang tuần chứa ngày week, chỉ điền các ô còn trống. Trả {copied, source}. */
     @PostMapping("/api/admin/duty-roster/copy-week")
     Map<String, Object> copyWeek(@RequestBody(required = false) JsonNode json) {
-        return Map.of("copied", roster.copyWeek(DutyForms.parseWeek(json)));
+        DutyRosterService.CopyResult result = roster.copyWeek(DutyForms.parseWeek(json));
+        return Map.of("copied", result.copied(), "source", result.source());
     }
 }

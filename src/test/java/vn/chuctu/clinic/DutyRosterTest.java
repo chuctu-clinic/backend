@@ -62,6 +62,25 @@ class DutyRosterTest extends IntegrationTest {
     }
 
     @Test
+    @DisplayName("tên trong cùng vai trò sắp theo thứ tự tiếng Việt")
+    void tenSapTheoTiengViet() {
+        User vo = named(createUser("DOCTOR"), "Võ Văn Bảy");
+        User dang = named(createUser("DOCTOR"), "Đặng Thị Hoa");
+        User an = named(createUser("DOCTOR"), "An Văn Một");
+        xep("2026-12-16", "MORNING", vo);
+        xep("2026-12-16", "MORNING", dang);
+        xep("2026-12-16", "MORNING", an);
+        JsonNode days = client().staff().get("/api/staff/duty-roster?week=2026-12-16").expectStatus(200).json().get("days");
+        // Theo mã ký tự "Đ" (U+0110) đứng sau "V"; theo tiếng Việt Đ đứng ngay sau D
+        assertThat(names(days.get(2).get("MORNING"))).containsExactly("An Văn Một", "Đặng Thị Hoa", "Võ Văn Bảy");
+        List<String> doctors = new ArrayList<>();
+        for (JsonNode p : client().staff().get("/api/staff/duty-roster/candidates").expectStatus(200).json().get("staff")) {
+            if ("DOCTOR".equals(p.get("role").stringValue())) doctors.add(p.get("fullName").stringValue());
+        }
+        assertThat(doctors.indexOf("Đặng Thị Hoa")).isLessThan(doctors.indexOf("Võ Văn Bảy"));
+    }
+
+    @Test
     @DisplayName("mọi vai trò nội bộ xem được, chưa đăng nhập 401, người dùng website 403")
     void moiVaiTroNoiBoXemDuoc() {
         client().staff().get("/api/staff/duty-roster").expectStatus(200);
@@ -227,8 +246,13 @@ class DutyRosterTest extends IntegrationTest {
     @Test
     @DisplayName("hôm nay tính theo giờ Việt Nam")
     void homNayTheoGioVietNam() {
-        clock.set(VnTime.slotInstant(LocalDate.of(2026, 12, 15), "23:30"));
-        client().staff().put("/api/staff/duty-roster/2026-12-15/MORNING", ids(createUser("DOCTOR"))).expectStatus(200);
+        // 06:30 ngày 15/12 giờ Việt Nam là 23:30 ngày 14/12 giờ UTC
+        clock.set(VnTime.slotInstant(LocalDate.of(2026, 12, 15), "06:30"));
+        User bs = createUser("DOCTOR");
+        client().staff().put("/api/staff/duty-roster/2026-12-15/MORNING", ids(bs)).expectStatus(200);
+        JsonNode res = client().staff("admin@chuctu.vn").put("/api/staff/duty-roster/2026-12-14/MORNING", ids(bs))
+                .expectStatus(409).json();
+        assertThat(res.get("error").get("code").stringValue()).isEqualTo("PAST_DATE");
     }
 
     @Test
@@ -246,6 +270,8 @@ class DutyRosterTest extends IntegrationTest {
         JsonNode res = client().staff("admin@chuctu.vn").post("/api/admin/duty-roster/copy-week", java.util.Map.of("week", "2026-12-23"))
                 .expectStatus(200).json();
         assertThat(res.get("copied").intValue()).isEqualTo(2);
+        // Ô nguồn: 14/12 sáng, 14/12 chiều, 16/12 sáng; ô 17/12 chiều chỉ có người bị khoá nên không tính
+        assertThat(res.get("source").intValue()).isEqualTo(3);
         assertThat(soDong("2026-12-21", "MORNING")).isEqualTo(1);
         assertThat(soDong("2026-12-23", "MORNING")).isEqualTo(1);
         assertThat(soDong("2026-12-21", "AFTERNOON")).isEqualTo(1);
@@ -262,10 +288,39 @@ class DutyRosterTest extends IntegrationTest {
         xep("2026-12-14", "MORNING", bs);
         xep("2026-12-15", "MORNING", bs);
         xep("2026-12-16", "MORNING", bs);
-        client().staff("admin@chuctu.vn").post("/api/admin/duty-roster/copy-week", java.util.Map.of("week", "2026-12-21")).expectStatus(200);
+        JsonNode res = client().staff("admin@chuctu.vn").post("/api/admin/duty-roster/copy-week", java.util.Map.of("week", "2026-12-21"))
+                .expectStatus(200).json();
+        assertThat(res.get("copied").intValue()).isEqualTo(1);
+        assertThat(res.get("source").intValue()).isEqualTo(3);
         assertThat(soDong("2026-12-21", "MORNING")).isZero();
         assertThat(soDong("2026-12-22", "MORNING")).isZero();
         assertThat(soDong("2026-12-23", "MORNING")).isEqualTo(1);
+    }
+
+    @Test
+    @DisplayName("chép tuần trước khi mọi ô đích đã có người: không chép ô nào nhưng vẫn đếm ô nguồn")
+    void chepKhiDaDayO() {
+        User bs = createUser("DOCTOR");
+        User ktv = createUser("TECHNICIAN");
+        xep("2026-12-15", "MORNING", bs);
+        xep("2026-12-16", "AFTERNOON", bs);
+        xep("2026-12-22", "MORNING", ktv);
+        xep("2026-12-23", "AFTERNOON", ktv);
+        JsonNode res = client().staff("admin@chuctu.vn").post("/api/admin/duty-roster/copy-week", java.util.Map.of("week", "2026-12-21"))
+                .expectStatus(200).json();
+        assertThat(res.get("copied").intValue()).isZero();
+        assertThat(res.get("source").intValue()).isEqualTo(2);
+        assertThat(jdbc.queryForObject("SELECT user_id FROM duty_shifts WHERE duty_date = '2026-12-22' AND shift = 'MORNING'", Long.class))
+                .isEqualTo(ktv.getId());
+    }
+
+    @Test
+    @DisplayName("tuần trước trống thì source bằng 0")
+    void chepTuanTruocTrong() {
+        JsonNode res = client().staff("admin@chuctu.vn").post("/api/admin/duty-roster/copy-week", java.util.Map.of("week", "2026-12-21"))
+                .expectStatus(200).json();
+        assertThat(res.get("copied").intValue()).isZero();
+        assertThat(res.get("source").intValue()).isZero();
     }
 
     @Test

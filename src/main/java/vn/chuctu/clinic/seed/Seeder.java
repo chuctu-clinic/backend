@@ -166,7 +166,8 @@ public class Seeder {
                 (receptionist != null ? ", Tiếp tân: " + login(settings.seedReceptionist) : "")
                         + (doctor != null ? ", Bác sĩ: " + login(settings.seedDoctor) : "")
                         + (technician != null ? ", Kỹ thuật viên: " + login(settings.seedTechnician) : ""),
-                demo ? ". Người dùng mẫu: 0912345678." : ".");
+                demo ? (settings.isTest ? "" : ", Bác sĩ 2: bacsi2@chuctu.vn, Kỹ thuật viên 2: ktv2@chuctu.vn (cùng mật khẩu)")
+                        + ". Người dùng mẫu: 0912345678." : ".");
         return new SeedResult(admin, receptionist, jdbc.queryForObject("SELECT COUNT(*) FROM patients", Long.class));
     }
 
