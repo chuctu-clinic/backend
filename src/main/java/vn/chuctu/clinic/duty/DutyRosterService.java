@@ -72,6 +72,9 @@ public class DutyRosterService {
         out.put("week", start.toString());
         out.put("today", VnTime.today(clock.instant()).toString());
         out.put("currentShift", Shift.at(clock.instant()).map(Shift::name).orElse(null));
+        // Ca của hôm nay đã hết giờ: giao diện ẩn nút sửa, server cũng từ chối sửa
+        LocalDate today = VnTime.today(clock.instant());
+        out.put("endedShifts", java.util.Arrays.stream(Shift.values()).filter(s -> s.endedBy(today, clock.instant())).map(Shift::name).toList());
         out.put("days", days);
         return out;
     }
@@ -100,13 +103,14 @@ public class DutyRosterService {
     }
 
     /**
-     * Thay toàn bộ người của một ô lịch. Thứ tự kiểm: ngày đã qua, quyền của tiếp tân (chỉ hôm nay), rồi người xếp được.
+     * Thay toàn bộ người của một ô lịch. Thứ tự kiểm: ngày đã qua, ca đã kết thúc, quyền của tiếp tân (chỉ hôm nay), rồi người xếp được.
      * userIds null là rỗng, id lặp chỉ tính một lần.
      */
     @Transactional
     public Map<String, Object> replaceCell(User actor, LocalDate date, Shift shift, List<Long> userIds) {
         LocalDate today = VnTime.today(clock.instant());
         if (date.isBefore(today)) throw Errors.conflict("Không sửa được lịch trực của ngày đã qua.", "PAST_DATE");
+        if (shift.endedBy(date, clock.instant())) throw Errors.conflict("Không sửa được lịch trực của ca đã kết thúc.", "PAST_SHIFT");
         if ("RECEPTIONIST".equals(actor.getRole()) && !date.equals(today)) {
             throw Errors.forbidden("Tiếp tân chỉ sửa được lịch trực của hôm nay.");
         }
@@ -131,7 +135,7 @@ public class DutyRosterService {
     /** Kết quả chép tuần: copied là số ô đã điền, source là số ô của tuần trước có ít nhất một người xếp được. */
     public record CopyResult(int copied, int source) {}
 
-    /** Chép lịch tuần trước sang tuần chứa anyDay: bỏ ngày đã qua và ô đã có người. */
+    /** Chép lịch tuần trước sang tuần chứa anyDay: bỏ ngày đã qua, ca đã kết thúc và ô đã có người. */
     @Transactional
     public CopyResult copyWeek(LocalDate anyDay) {
         LocalDate today = VnTime.today(clock.instant());
@@ -148,6 +152,7 @@ public class DutyRosterService {
             LocalDate date = start.plusDays(i);
             if (date.isBefore(today)) continue;
             for (Shift shift : Shift.values()) {
+                if (shift.endedBy(date, clock.instant())) continue;
                 if (!shifts.findByDutyDateAndShift(date, shift.name()).isEmpty()) continue;
                 Set<Long> source = new LinkedHashSet<>();
                 for (DutyShift d : shifts.findByDutyDateAndShift(date.minusDays(7), shift.name())) {

@@ -37,6 +37,11 @@ public enum Shift {
         return Optional.empty();
     }
 
+    /** Ca của ngày date đã kết thúc tại thời điểm now (ngày đã qua, hoặc hôm nay đã quá giờ hết ca). */
+    public boolean endedBy(LocalDate date, Instant now) {
+        return !now.isBefore(VnTime.slotInstant(date, end));
+    }
+
     /** Đọc tên ca đúng như MORNING/AFTERNOON; không hợp lệ thì rỗng. */
     public static Optional<Shift> parse(String s) {
         if (s == null) return Optional.empty();
