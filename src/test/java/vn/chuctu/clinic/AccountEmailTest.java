@@ -15,6 +15,20 @@ class AccountEmailTest extends IntegrationTest {
     }
 
     @Test
+    @DisplayName("[java] hai nhân viên dùng chung số: đổi email của người này không làm hỏng mã của người kia")
+    void nhanVienChungSoDoiEmail() {
+        jdbc.update("UPDATE users SET phone = (SELECT p FROM (SELECT phone AS p FROM users WHERE email = 'admin@chuctu.vn') x) "
+                + "WHERE email = 'letan@chuctu.vn'");
+        TestClient admin = client().staff("admin@chuctu.vn");
+        TestClient letan = client().staff("letan@chuctu.vn");
+        String adminCode = admin.post("/api/staff/account/email", Map.of("email", "admin.moi@email.com")).expectStatus(200).json()
+                .get("devCode").stringValue();
+        letan.post("/api/staff/account/email", Map.of("email", "letan.moi@email.com")).expectStatus(200);
+        JsonNode res = admin.post("/api/staff/account/email/verify", Map.of("code", adminCode)).expectStatus(200).json();
+        assertThat(res.get("user").get("email").stringValue()).isEqualTo("admin.moi@email.com");
+    }
+
+    @Test
     @DisplayName("gửi mã tới email mới, nhập đúng mã thì lưu email")
     void guiMaRoiLuuEmail() {
         TestClient agent = client().staff("letan@chuctu.vn");

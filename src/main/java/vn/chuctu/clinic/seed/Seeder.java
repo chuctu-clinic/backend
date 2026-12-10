@@ -129,14 +129,52 @@ public class Seeder {
 
     private static final String AUTHOR_NAME = "Phòng khám Chúc Từ";
 
-    private record DemoStaff(String phone, String email, String fullName, String role, boolean active) {}
+    /**
+     * Nhân viên mẫu ở chế độ demo, mật khẩu mẫu như tài khoản nội bộ khác. loginDaysAgo: lần đăng nhập cuối cách đây bao
+     * nhiêu ngày (null: chưa đăng nhập lần nào); joinedDaysAgo: tài khoản tạo cách đây bao nhiêu ngày.
+     */
+    private record DemoStaff(String phone, String email, String fullName, String role, boolean active, String gender, LocalDate dob,
+            String address, Integer loginDaysAgo, int joinedDaysAgo) {}
 
-    /** Nhân viên thêm ở chế độ demo, mật khẩu mẫu như tài khoản nội bộ khác. */
+    /** Mỗi vai trò 5 người (tính cả tài khoản seed), cộng một tiếp tân đã nghỉ việc (khoá). */
     private static final List<DemoStaff> DEMO_STAFF = List.of(
-            new DemoStaff("0900000005", "bacsi2@chuctu.vn", "Lê Minh Tuấn", "DOCTOR", true),
-            new DemoStaff("0900000006", "ktv2@chuctu.vn", "Võ Văn Kỳ", "TECHNICIAN", true),
-            new DemoStaff("0900000007", "letan2@chuctu.vn", "Ngô Thị Lan", "RECEPTIONIST", true),
-            new DemoStaff("0900000008", "nghiviec@chuctu.vn", "Đặng Văn Hùng", "RECEPTIONIST", false));
+            new DemoStaff("0900000005", "bacsi2@chuctu.vn", "Lê Minh Tuấn", "DOCTOR", true, "NAM", LocalDate.of(1968, 3, 14),
+                    "45 Nơ Trang Long, Phường Bình Thạnh, TP. Hồ Chí Minh", 0, 420),
+            new DemoStaff("0900000009", "bacsi3@chuctu.vn", "Trần Thị Bích", "DOCTOR", true, "NU", LocalDate.of(1975, 8, 2),
+                    "112 Bạch Đằng, Phường Gia Định, TP. Hồ Chí Minh", 1, 380),
+            new DemoStaff("0900000010", "bacsi4@chuctu.vn", "Hoàng Văn Đức", "DOCTOR", true, "NAM", LocalDate.of(1959, 11, 20),
+                    "8 Điện Biên Phủ, Phường Thạnh Mỹ Tây, TP. Hồ Chí Minh", 2, 300),
+            new DemoStaff("0900000011", "bacsi5@chuctu.vn", "Lý Thị Hạnh", "DOCTOR", true, "NU", LocalDate.of(1982, 5, 9),
+                    "27 Xô Viết Nghệ Tĩnh, Phường Bình Thạnh, TP. Hồ Chí Minh", null, 6),
+            new DemoStaff("0900000006", "ktv2@chuctu.vn", "Võ Văn Kỳ", "TECHNICIAN", true, "NAM", LocalDate.of(1990, 1, 25),
+                    "60 Nơ Trang Long, Phường Bình Lợi Trung, TP. Hồ Chí Minh", 0, 400),
+            new DemoStaff("0900000012", "ktv3@chuctu.vn", "Huỳnh Thị Ngọc", "TECHNICIAN", true, "NU", LocalDate.of(1993, 6, 17),
+                    "15 Bạch Đằng, Phường Bình Thạnh, TP. Hồ Chí Minh", 1, 250),
+            new DemoStaff("0900000013", "ktv4@chuctu.vn", "Đỗ Văn Phúc", "TECHNICIAN", true, "NAM", LocalDate.of(1987, 10, 3),
+                    "203 Điện Biên Phủ, Phường Gia Định, TP. Hồ Chí Minh", 3, 190),
+            // Dùng chung số với Người dùng mẫu thứ hai (DemoClinic): số của nhân viên chỉ để liên lạc, nhân viên đăng nhập bằng email,
+            // nên một người vẫn có cả tài khoản Người dùng lẫn tài khoản nội bộ
+            new DemoStaff("0908000002", "ktv5@chuctu.vn", "Mai Thị Thanh", "TECHNICIAN", true, "NU", LocalDate.of(1996, 12, 28),
+                    "9 Xô Viết Nghệ Tĩnh, Phường Thạnh Mỹ Tây, TP. Hồ Chí Minh", null, 4),
+            new DemoStaff("0900000007", "letan2@chuctu.vn", "Ngô Thị Lan", "RECEPTIONIST", true, "NU", LocalDate.of(1995, 4, 11),
+                    "71 Bạch Đằng, Phường Bình Lợi Trung, TP. Hồ Chí Minh", 0, 360),
+            new DemoStaff("0900000015", "letan3@chuctu.vn", "Bùi Thị Yến", "RECEPTIONIST", true, "NU", LocalDate.of(1998, 9, 6),
+                    "34 Nơ Trang Long, Phường Gia Định, TP. Hồ Chí Minh", 1, 210),
+            new DemoStaff("0900000016", "letan4@chuctu.vn", "Phan Văn Khoa", "RECEPTIONIST", true, "NAM", LocalDate.of(1992, 2, 19),
+                    "150 Điện Biên Phủ, Phường Bình Thạnh, TP. Hồ Chí Minh", 2, 150),
+            new DemoStaff("0900000017", "letan5@chuctu.vn", "Lâm Thị Hằng", "RECEPTIONIST", true, "NU", LocalDate.of(2000, 7, 30),
+                    "5 Xô Viết Nghệ Tĩnh, Phường Bình Lợi Trung, TP. Hồ Chí Minh", null, 3),
+            new DemoStaff("0900000008", "nghiviec@chuctu.vn", "Đặng Văn Hùng", "RECEPTIONIST", false, "NAM", LocalDate.of(1985, 12, 1),
+                    "88 Bạch Đằng, Phường Gia Định, TP. Hồ Chí Minh", 95, 500));
+
+    /** Thông tin minh hoạ cho các tài khoản seed (theo số điện thoại): giới tính, ngày sinh, địa chỉ, đăng nhập và ngày tạo. */
+    private static final List<DemoStaff> SEED_STAFF_PROFILES = List.of(
+            new DemoStaff("0900000002", null, null, "RECEPTIONIST", true, "NU", LocalDate.of(1994, 3, 8),
+                    "19 Bạch Đằng, Phường Gia Định, TP. Hồ Chí Minh", 0, 520),
+            new DemoStaff("0900000003", null, null, "DOCTOR", true, "NAM", LocalDate.of(1962, 9, 15),
+                    "240 Điện Biên Phủ, Phường Bình Thạnh, TP. Hồ Chí Minh", 0, 520),
+            new DemoStaff("0900000004", null, null, "TECHNICIAN", true, "NU", LocalDate.of(1989, 11, 22),
+                    "52 Xô Viết Nghệ Tĩnh, Phường Thạnh Mỹ Tây, TP. Hồ Chí Minh", 0, 480));
 
     private final AppProperties config;
     private final UserRepository users;
@@ -175,7 +213,7 @@ public class Seeder {
                 (receptionist != null ? ", Tiếp tân: " + login(settings.seedReceptionist) : "")
                         + (doctor != null ? ", Bác sĩ: " + login(settings.seedDoctor) : "")
                         + (technician != null ? ", Kỹ thuật viên: " + login(settings.seedTechnician) : ""),
-                demo ? (settings.isTest ? "" : ", Bác sĩ 2: bacsi2@chuctu.vn, Kỹ thuật viên 2: ktv2@chuctu.vn (cùng mật khẩu)")
+                demo ? (settings.isTest ? "" : ". Nhân viên mẫu khác: bacsi2..5@chuctu.vn, ktv2..5@chuctu.vn, letan2..5@chuctu.vn (cùng mật khẩu)")
                         + ". Người dùng mẫu: " + DemoClinic.MAIN_PHONE + "." : ".");
         return new SeedResult(admin, receptionist, jdbc.queryForObject("SELECT COUNT(*) FROM patients", Long.class));
     }
@@ -190,7 +228,7 @@ public class Seeder {
      * Production: không có mật khẩu thì bỏ qua (required: báo lỗi), mật khẩu mẫu hoặc quá ngắn thì báo lỗi.
      */
     private User ensureStaff(AppProperties settings, SeedAccount account, String role, String envPrefix, boolean required) {
-        var existing = users.findByPhone(account.phone());
+        var existing = users.findStaffByEmail(account.email());
         if (existing.isPresent()) return existing.get();
         String label = Constants.ROLE_LABELS.get(role);
         String password = account.password();
@@ -248,8 +286,22 @@ public class Seeder {
                 "TECHNICIAN", "SEED_TECHNICIAN", false);
     }
 
+    /** Điền ngày sinh, giới tính, địa chỉ, lần đăng nhập cuối và ngày tạo cho một tài khoản nhân viên mẫu (nếu có). */
+    private void demoProfile(DemoStaff st) {
+        Instant now = now();
+        Instant joined = now.minus(st.joinedDaysAgo(), ChronoUnit.DAYS);
+        // Đăng nhập lần cuối vào giờ làm việc của ngày đó (8:00 + vài giờ theo số điện thoại cho khác nhau)
+        Instant login = st.loginDaysAgo() == null ? null
+                : vn.chuctu.clinic.common.VnTime.slotInstant(vn.chuctu.clinic.common.VnTime.today(now).minusDays(st.loginDaysAgo()), "07:30")
+                        .plus(Long.parseLong(st.phone().substring(8)) * 17 % 240, ChronoUnit.MINUTES);
+        if (login != null && login.isAfter(now)) login = now.minus(5, ChronoUnit.MINUTES);
+        jdbc.update("UPDATE users SET gender = ?, dob = ?, address = ?, last_login_at = ?, created_at = ?, info_updated_at = ? "
+                + "WHERE phone = ? AND role <> 'USER'", st.gender(), st.dob(), st.address(), login == null ? null : Tx.utc(login), Tx.utc(joined),
+                Tx.utc(joined.plus(Math.min(st.joinedDaysAgo(), 30), ChronoUnit.DAYS)), st.phone());
+    }
+
     private void seedDemo(User admin, User receptionist) {
-        if (users.existsByPhone(DemoClinic.MAIN_PHONE)) return;
+        if (users.existsUserByPhone(DemoClinic.MAIN_PHONE)) return;
         LocalDate today = vn.chuctu.clinic.common.VnTime.today(clock.instant());
         for (DemoPost p : DEMO_POSTS) {
             insertPost(null, p.title(), p.category(), p.summary(), p.content(), admin.getId(), AUTHOR_NAME, "PUBLISHED",
@@ -258,9 +310,9 @@ public class Seeder {
         insertPost(null, "Bản nháp: Buổi khám thiện nguyện trong phường", "TIN_TUC", "Bài viết đang soạn, chưa đăng.", "",
                 admin.getId(), admin.getFullName(), "DRAFT", null);
 
-        // Thêm nhân viên mẫu: bác sĩ, kỹ thuật viên, tiếp tân thứ hai và một tài khoản đã khoá (nghỉ việc)
+        // Thêm nhân viên mẫu: mỗi vai trò đủ 5 người và một tiếp tân đã khoá (nghỉ việc), kèm thông tin minh hoạ
         for (DemoStaff st : DEMO_STAFF) {
-            if (users.existsByPhone(st.phone())) continue;
+            if (users.findStaffByEmail(st.email()).isPresent()) continue;
             User u = new User();
             u.setPhone(st.phone());
             u.setEmail(st.email());
@@ -271,6 +323,8 @@ public class Seeder {
             u.setActive(st.active());
             users.save(u);
         }
+        for (DemoStaff st : DEMO_STAFF) demoProfile(st);
+        for (DemoStaff st : SEED_STAFF_PROFILES) demoProfile(st);
 
         // Vài bệnh nhân đến trực tiếp trong ngày cho màn Lịch trong ngày và Hàng đợi
         Object[][] walkIns = {

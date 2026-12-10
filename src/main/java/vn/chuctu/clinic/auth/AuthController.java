@@ -157,7 +157,7 @@ public class AuthController {
     Map<String, Object> staffLogin(@RequestBody(required = false) JsonNode json, HttpServletResponse response) {
         Body body = Body.of(json);
         String identifier = body.requiredString("identifier",
-                Rule.required("Required").trimmed().min(1, "Vui lòng nhập số điện thoại hoặc email."));
+                Rule.required("Required").trimmed().min(1, "Vui lòng nhập email."));
         String password = body.requiredString("password", PASSWORD_REQUIRED.min(1, "Vui lòng nhập mật khẩu."));
         body.check();
         User user = auth.staffLogin(identifier, password);

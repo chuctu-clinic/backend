@@ -66,6 +66,26 @@ class SchemaTest extends IntegrationTest {
     }
 
     @Test
+    @DisplayName("[java] số điện thoại duy nhất trong Người dùng, tài khoản nội bộ được trùng")
+    void soDienThoaiDuyNhatTrongNguoiDung() {
+        String sql = "INSERT INTO users (phone, full_name, role, created_at, updated_at) VALUES (?, 'X', ?, UTC_TIMESTAMP(3), UTC_TIMESTAMP(3))";
+        jdbc.update(sql, "0900000601", "USER");
+        jdbc.update(sql, "0900000601", "DOCTOR");
+        jdbc.update(sql, "0900000601", "RECEPTIONIST");
+        assertThrows(DuplicateKeyException.class, () -> jdbc.update(sql, "0900000601", "USER"));
+    }
+
+    @Test
+    @DisplayName("[java] email duy nhất trong từng loại tài khoản, Người dùng và nội bộ được trùng nhau")
+    void emailDuyNhatTheoLoai() {
+        String sql = "INSERT INTO users (phone, email, full_name, role, created_at, updated_at) VALUES (?, ?, 'X', ?, UTC_TIMESTAMP(3), UTC_TIMESTAMP(3))";
+        jdbc.update(sql, "0900000611", "chung@email.com", "USER");
+        jdbc.update(sql, "0900000612", "chung@email.com", "DOCTOR");
+        assertThrows(DuplicateKeyException.class, () -> jdbc.update(sql, "0900000613", "chung@email.com", "USER"));
+        assertThrows(DuplicateKeyException.class, () -> jdbc.update(sql, "0900000614", "chung@email.com", "RECEPTIONIST"));
+    }
+
+    @Test
     @DisplayName("[java] có đủ 14 bảng của thiết kế")
     void co_du_14_bang() {
         List<String> tables = jdbc.queryForList("SELECT table_name FROM information_schema.tables "

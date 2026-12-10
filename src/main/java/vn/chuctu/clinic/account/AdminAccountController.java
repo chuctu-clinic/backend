@@ -82,9 +82,8 @@ public class AdminAccountController {
 
     @PutMapping("/{id}/role")
     Map<String, Object> role(@PathVariable String id, @RequestBody(required = false) JsonNode json) {
-        var data = AccountForms.role(Body.of(json));
-        return Map.of("account",
-                accounts.setRole(currentUser.require(), accountId(id), data.role(), data.tempPassword(), data.email()).toPublic());
+        String role = AccountForms.role(Body.of(json));
+        return Map.of("account", accounts.setRole(currentUser.require(), accountId(id), role).toPublic());
     }
 
     @PostMapping("/{id}/reset-password")

@@ -49,7 +49,7 @@ class CounterAccountTest extends IntegrationTest {
     void taoHoSoLaTaoTaiKhoan() {
         JsonNode res = createAtCounter();
         assertThat(res.get("account").stringValue()).isEqualTo("CREATED");
-        User user = users.findByPhone(PHONE).orElseThrow();
+        User user = users.findUserByPhone(PHONE).orElseThrow();
         assertThat(user.getRole()).isEqualTo("USER");
         assertThat(user.getFullName()).isEqualTo("Nguyễn Thị Lan");
         assertThat(user.getGender()).isEqualTo("NU");
@@ -72,7 +72,7 @@ class CounterAccountTest extends IntegrationTest {
         assertThat(fields.get("dob").stringValue()).isEqualTo("Vui lòng chọn đủ ngày, tháng, năm sinh.");
         assertThat(fields.get("gender").stringValue()).isEqualTo("Cô chú vui lòng chọn giới tính.");
         assertThat(fields.get("address").stringValue()).isEqualTo("Vui lòng nhập địa chỉ.");
-        assertThat(users.findByPhone(PHONE)).isEmpty();
+        assertThat(users.findUserByPhone(PHONE)).isEmpty();
         assertThat(patients.count()).isZero();
     }
 
@@ -82,25 +82,33 @@ class CounterAccountTest extends IntegrationTest {
         Map<String, Object> form = fullForm(PHONE);
         form.put("email", "lan@email.com");
         client().staff().post("/api/staff/patients", form).expectStatus(201);
-        assertThat(users.findByPhone(PHONE).orElseThrow().getEmail()).isEqualTo("lan@email.com");
+        assertThat(users.findUserByPhone(PHONE).orElseThrow().getEmail()).isEqualTo("lan@email.com");
 
         Map<String, Object> other = fullForm("0909111333");
         other.put("email", "lan@email.com");
         var res = client().staff().post("/api/staff/patients", other).expectStatus(409);
         assertThat(errorCode(res)).isEqualTo("EMAIL_TAKEN");
         assertThat(res.json().get("error").get("fields").get("email").stringValue()).isEqualTo("Email này đã dùng cho tài khoản khác.");
-        assertThat(users.findByPhone("0909111333")).isEmpty();
+        assertThat(users.findUserByPhone("0909111333")).isEmpty();
+
+        // Email của nhân viên thì tài khoản Người dùng vẫn dùng được
+        Map<String, Object> staffEmail = fullForm("0909111444");
+        staffEmail.put("email", "letan@chuctu.vn");
+        client().staff().post("/api/staff/patients", staffEmail).expectStatus(201);
+        assertThat(users.findUserByPhone("0909111444").orElseThrow().getEmail()).isEqualTo("letan@chuctu.vn");
     }
 
     @Test
-    @DisplayName("số điện thoại của tài khoản nội bộ thì không tạo được hồ sơ")
+    @DisplayName("số điện thoại trùng với nhân viên thì vẫn tạo hồ sơ và tài khoản Người dùng riêng")
     void soCuaTaiKhoanNoiBo() {
         User staffAccount = createUser("RECEPTIONIST");
-        var res = client().staff().post("/api/staff/patients", fullForm(staffAccount.getPhone())).expectStatus(409);
-        assertThat(errorCode(res)).isEqualTo("STAFF_PHONE");
-        assertThat(errorMessage(res)).isEqualTo("Số điện thoại này là tài khoản nội bộ, không dùng làm tài khoản bệnh nhân được.");
+        var res = client().staff().post("/api/staff/patients", fullForm(staffAccount.getPhone())).expectStatus(201).json();
+        assertThat(res.get("account").stringValue()).isEqualTo("CREATED");
+        User owner = users.findUserByPhone(staffAccount.getPhone()).orElseThrow();
+        assertThat(owner.getId()).isNotEqualTo(staffAccount.getId());
+        assertThat(res.get("patient").get("userId").stringValue()).isEqualTo(String.valueOf(owner.getId()));
         assertThat(users.findById(staffAccount.getId()).orElseThrow().getRole()).isEqualTo("RECEPTIONIST");
-        assertThat(patients.count()).isZero();
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM patients WHERE user_id = ?", Integer.class, staffAccount.getId())).isZero();
     }
 
     @Test
@@ -181,7 +189,7 @@ class CounterAccountTest extends IntegrationTest {
     /** Tài khoản người dùng có sẵn với số này (đăng ký trên website: có hồ sơ chính chủ). */
     private User registered(String phone, String fullName) {
         client().registerUser(phone, fullName);
-        return users.findByPhone(phone).orElseThrow();
+        return users.findUserByPhone(phone).orElseThrow();
     }
 
     private TestClient.Result link(Patient p, String relationship) {
@@ -194,7 +202,7 @@ class CounterAccountTest extends IntegrationTest {
         Patient p = orphan(PHONE);
         JsonNode res = link(p, "BAN_THAN").expectStatus(200).json();
         assertThat(res.get("account").stringValue()).isEqualTo("CREATED");
-        User user = users.findByPhone(PHONE).orElseThrow();
+        User user = users.findUserByPhone(PHONE).orElseThrow();
         assertThat(user.getRole()).isEqualTo("USER");
         assertThat(user.getFullName()).isEqualTo("Nguyễn Thị Lan");
         assertThat(res.get("patient").get("userId").stringValue()).isEqualTo(String.valueOf(user.getId()));
@@ -247,7 +255,7 @@ class CounterAccountTest extends IntegrationTest {
         var res = link(p, "CON").expectStatus(409);
         assertThat(errorCode(res)).isEqualTo("NO_ACCOUNT");
         assertThat(errorMessage(res)).isEqualTo("Số điện thoại này chưa có tài khoản. Chọn \"Chính bệnh nhân\" để tạo tài khoản cho bệnh nhân.");
-        assertThat(users.findByPhone(PHONE)).isEmpty();
+        assertThat(users.findUserByPhone(PHONE)).isEmpty();
     }
 
     @Test
@@ -283,17 +291,19 @@ class CounterAccountTest extends IntegrationTest {
         jdbc.update("UPDATE patients SET is_locked = 1, locked_at = UTC_TIMESTAMP(3) WHERE id = ?", p.getId());
         var res = link(p, "BAN_THAN").expectStatus(403);
         assertThat(errorMessage(res)).isEqualTo("Hồ sơ đang bị khoá nên không sửa được thông tin.");
-        assertThat(users.findByPhone(PHONE)).isEmpty();
+        assertThat(users.findUserByPhone(PHONE)).isEmpty();
     }
 
     @Test
-    @DisplayName("số của tài khoản nội bộ thì không gắn")
+    @DisplayName("số trùng với nhân viên thì gắn vào tài khoản Người dùng mới, không gắn vào nhân viên")
     void soNoiBoKhongGan() {
         User staffAccount = createUser("DOCTOR");
         Patient p = orphan(staffAccount.getPhone());
-        var res = link(p, "BAN_THAN").expectStatus(409);
-        assertThat(errorCode(res)).isEqualTo("STAFF_PHONE");
-        assertThat(errorMessage(res)).isEqualTo("Số điện thoại này là tài khoản nội bộ, không dùng làm tài khoản bệnh nhân được.");
+        var res = link(p, "BAN_THAN").expectStatus(200).json();
+        assertThat(res.get("account").stringValue()).isEqualTo("CREATED");
+        User owner = users.findUserByPhone(staffAccount.getPhone()).orElseThrow();
+        assertThat(owner.getId()).isNotEqualTo(staffAccount.getId());
+        assertThat(res.get("patient").get("userId").stringValue()).isEqualTo(String.valueOf(owner.getId()));
         assertThat(users.findById(staffAccount.getId()).orElseThrow().getRole()).isEqualTo("DOCTOR");
     }
 
@@ -326,7 +336,7 @@ class CounterAccountTest extends IntegrationTest {
                 .expectStatus(403);
         loginAs(createUser("TECHNICIAN")).post("/api/staff/patients/" + p.getId() + "/account", body("relationship", "BAN_THAN"))
                 .expectStatus(403);
-        assertThat(users.findByPhone(PHONE)).isEmpty();
+        assertThat(users.findUserByPhone(PHONE)).isEmpty();
     }
 
     @Test
@@ -345,7 +355,7 @@ class CounterAccountTest extends IntegrationTest {
         staff.post("/api/staff/appointments/" + appt + "/record", body("diagnosis", "Đau lưng", "advice", "Nghỉ ngơi")).expectStatus(201);
 
         link(p, "BAN_THAN").expectStatus(200);
-        var patient = loginAs(users.findByPhone(PHONE).orElseThrow());
+        var patient = loginAs(users.findUserByPhone(PHONE).orElseThrow());
         JsonNode history = patient.get("/api/me/history").expectStatus(200).json();
         assertThat(history.toString()).contains("Đau lưng");
         patient.get("/api/me/appointments/" + appt + "/result").expectStatus(200);

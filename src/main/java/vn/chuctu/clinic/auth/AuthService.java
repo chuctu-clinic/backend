@@ -9,8 +9,8 @@ import java.time.temporal.ChronoUnit;
 import java.util.Arrays;
 import java.util.Base64;
 import java.util.LinkedHashMap;
+import java.util.Locale;
 import java.util.Map;
-import java.util.regex.Pattern;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -42,7 +42,6 @@ public class AuthService {
     public record LoginStart(User user, boolean needCode, Map<String, Object> otp) {}
 
     private static final SecureRandom RANDOM = new SecureRandom();
-    private static final Pattern IDENTIFIER_SEPARATORS = Pattern.compile("(?U)[\\s.\\-]");
     /** bcrypt chỉ đọc 72 byte đầu của mật khẩu; bcryptjs bỏ phần dư, Spring thì báo lỗi nên cắt trước. */
     private static final int BCRYPT_MAX_BYTES = 72;
 
@@ -89,8 +88,8 @@ public class AuthService {
     // ---------- Người dùng: đăng ký ----------
 
     public Map<String, Object> startRegister(RegisterData data) {
-        if (users.existsByPhone(data.phone())) throw phoneTaken(true);
-        if (data.email() != null && users.findByEmail(data.email()).isPresent()) throw emailTaken();
+        if (users.existsUserByPhone(data.phone())) throw phoneTaken(true);
+        if (data.email() != null && users.existsUserEmail(data.email(), null)) throw emailTaken();
         ObjectNode registerData = mapper.createObjectNode();
         registerData.put("fullName", data.fullName());
         registerData.put("phone", data.phone());
@@ -109,10 +108,10 @@ public class AuthService {
         VerificationCode doc = otp.verifyProof(phone, "REGISTER", proof);
         Map<String, Object> data = doc.getRegisterData();
         if (data == null) throw Errors.badRequest("Không tìm thấy thông tin đăng ký. Cô chú vui lòng đăng ký lại.");
-        if (users.existsByPhone(phone)) throw phoneTaken(false);
+        if (users.existsUserByPhone(phone)) throw phoneTaken(false);
         // Trong lúc chờ mã, email có thể đã được gán cho tài khoản khác
         String email = data.get("email") instanceof String address && !address.isEmpty() ? address : null;
-        if (email != null && users.findByEmail(email).isPresent()) throw emailTaken();
+        if (email != null && users.existsUserEmail(email, null)) throw emailTaken();
 
         return tx.execute(status -> {
             User user = new User();
@@ -151,7 +150,7 @@ public class AuthService {
     }
 
     private User findLoginUser(String phone) {
-        User user = users.findByPhone(phone).orElse(null);
+        User user = users.findUserByPhone(phone).orElse(null);
         if (user == null || !user.getRole().equals("USER")) {
             throw Errors.notFound("Số điện thoại này chưa có tài khoản. Cô chú bấm \"Tạo tài khoản\" để đăng ký.");
         }
@@ -191,7 +190,7 @@ public class AuthService {
             if (last == null || last.getRegisterData() == null) {
                 throw Errors.badRequest("Cô chú vui lòng điền lại thông tin đăng ký.");
             }
-            if (users.existsByPhone(phone)) throw phoneTaken(false);
+            if (users.existsUserByPhone(phone)) throw phoneTaken(false);
             return otp.issue(phone, "REGISTER", mapper.valueToTree(last.getRegisterData()), null);
         }
         findLoginUser(phone);
@@ -200,12 +199,12 @@ public class AuthService {
 
     // ---------- Nội bộ: Tiếp tân, Admin ----------
 
+    /** Nội bộ chỉ đăng nhập bằng email; số điện thoại của nhân viên chỉ để liên lạc. Mọi sai sót cùng một câu để không lộ tài khoản. */
     public User staffLogin(String identifier, String password) {
         String id = identifier.strip();
-        User user = (id.contains("@") ? users.findByEmail(id.toLowerCase())
-                : users.findByPhone(IDENTIFIER_SEPARATORS.matcher(id).replaceAll(""))).orElse(null);
+        User user = id.contains("@") ? users.findStaffByEmail(id.toLowerCase(Locale.ROOT)).orElse(null) : null;
         if (user == null || user.getPasswordHash() == null || !user.isStaff() || !matches(password, user.getPasswordHash())) {
-            throw Errors.unauthorized("Số điện thoại/email hoặc mật khẩu chưa đúng.");
+            throw Errors.unauthorized("Email hoặc mật khẩu chưa đúng.");
         }
         if (!user.isActive()) throw Errors.forbidden("Tài khoản đang bị khoá. Vui lòng liên hệ quản trị viên.");
         return recordLogin(user.getId());
@@ -259,8 +258,17 @@ public class AuthService {
     }
 
     private User activeStaffByEmail(String email) {
-        User user = users.findByEmail(email).orElse(null);
+        User user = users.findStaffByEmail(email).orElse(null);
         return user != null && user.isActive() && user.getPasswordHash() != null && user.isStaff() ? user : null;
+    }
+
+    /**
+     * Khoá của mã gửi qua email cho nhân viên (cột phone của verification_codes). Số điện thoại của nhân viên chỉ để liên lạc và
+     * được trùng giữa nhiều tài khoản, nên mã phải gắn với chính tài khoản, không gắn với số: nếu không, mã của người này
+     * đặt lại được mật khẩu người kia. Không trùng với số thật vì số chỉ gồm chữ số.
+     */
+    static String staffCodeKey(User user) {
+        return "NV" + user.getId();
     }
 
     /** Gửi mã tới email. Không cho biết email có thuộc tài khoản nội bộ đang hoạt động hay không. */
@@ -274,7 +282,7 @@ public class AuthService {
             out.put("resendAfterSeconds", Rules.OTP_RESEND_SECONDS);
             return out;
         }
-        out.putAll(otp.issue(user.getPhone(), "RESET_PASSWORD", null, email));
+        out.putAll(otp.issue(staffCodeKey(user), "RESET_PASSWORD", null, email));
         out.put("email", email);
         return out;
     }
@@ -283,7 +291,7 @@ public class AuthService {
     public Map<String, Object> verifyPasswordReset(String email, String code) {
         User user = activeStaffByEmail(email);
         if (user == null) throw codeExpired();
-        otp.verify(user.getPhone(), "RESET_PASSWORD", code);
+        otp.verify(staffCodeKey(user), "RESET_PASSWORD", code);
         Map<String, Object> out = new LinkedHashMap<>();
         out.put("resetToken", resetTokens.sign(String.valueOf(user.getId()), resetTokens.passwordStamp(user.getPasswordHash())));
         out.put("expiresInSeconds", ResetTokens.MINUTES * 60);
@@ -326,20 +334,20 @@ public class AuthService {
             throw Errors.badRequest("Email mới trùng với email đang dùng.",
                     Map.of("fields", Map.of("email", "Email mới trùng với email đang dùng.")), "BAD_REQUEST");
         }
-        if (users.existsByEmailAndIdNot(email, user.getId())) throw emailTaken();
+        if (users.existsStaffEmail(email, user.getId())) throw emailTaken();
         ObjectNode data = mapper.createObjectNode();
         data.put("email", email);
-        Map<String, Object> out = new LinkedHashMap<>(otp.issue(user.getPhone(), "CHANGE_EMAIL", data, email));
+        Map<String, Object> out = new LinkedHashMap<>(otp.issue(staffCodeKey(user), "CHANGE_EMAIL", data, email));
         out.put("email", email);
         return out;
     }
 
     public User confirmEmailChange(User user, String code) {
-        VerificationCode doc = otp.verify(user.getPhone(), "CHANGE_EMAIL", code);
+        VerificationCode doc = otp.verify(staffCodeKey(user), "CHANGE_EMAIL", code);
         Object email = doc.getRegisterData() == null ? null : doc.getRegisterData().get("email");
         if (!(email instanceof String address) || address.isEmpty()) throw codeExpired();
         // Trong lúc chờ mã, email có thể đã được gán cho tài khoản khác
-        if (users.existsByEmailAndIdNot(address, user.getId())) throw emailTaken();
+        if (users.existsStaffEmail(address, user.getId())) throw emailTaken();
         users.updateEmail(user.getId(), address, now());
         user.setEmail(address);
         return user;

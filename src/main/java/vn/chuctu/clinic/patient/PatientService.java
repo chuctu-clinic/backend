@@ -346,16 +346,15 @@ public class PatientService {
      *   <li>Số là tài khoản người dùng chưa có hồ sơ chính chủ: hồ sơ thành hồ sơ chính chủ của tài khoản đó (LINKED).
      *   <li>Số là tài khoản người dùng đã có hồ sơ chính chủ (bệnh nhân khai số của người nhà): thêm hồ sơ làm người nhà của
      *       tài khoản đó với quan hệ tiếp tân chọn (LINKED); chưa chọn thì báo PHONE_HAS_ACCOUNT để chọn.
-     *   <li>Số của tài khoản nội bộ: từ chối.
+     *   <li>Số trùng với nhân viên: số của nhân viên chỉ để liên lạc, nên xử lý như số chưa có tài khoản Người dùng.
      * </ul>
      */
     @Transactional
     public CreateResult staffCreatePatient(PatientData data, User staff, boolean confirmDuplicate) {
         String phone = data.phone().get();
         String relationship = data.relationship().get();
-        User account = users.findByPhone(phone).orElse(null);
+        User account = users.findUserByPhone(phone).orElse(null);
         if (account != null) {
-            if (!"USER".equals(account.getRole())) throw staffPhone();
             if (!hasOwnSelfProfile(account.getId())) {
                 Patient linked = createPatient(input(data), account.getId(), SELF, staff.getId());
                 syncSelfProfile(account);
@@ -378,17 +377,13 @@ public class PatientService {
             }
         }
         String email = data.email().get();
-        if (email != null && !email.isEmpty() && users.findByEmail(email).isPresent()) {
+        if (email != null && !email.isEmpty() && users.existsUserEmail(email, null)) {
             throw Errors.conflict("Email này đã dùng cho tài khoản khác.", "EMAIL_TAKEN",
                     Map.of("fields", Map.of("email", "Email này đã dùng cho tài khoản khác.")));
         }
         PatientInput in = input(data);
         User created = createAccountFromProfile(phone, in, email);
         return new CreateResult(createPatient(in, created.getId(), SELF, staff.getId()), CREATED);
-    }
-
-    private static RuntimeException staffPhone() {
-        return Errors.conflict("Số điện thoại này là tài khoản nội bộ, không dùng làm tài khoản bệnh nhân được.", "STAFF_PHONE");
     }
 
     private static RuntimeException selfExists() {
@@ -417,10 +412,7 @@ public class PatientService {
         if (phone == null || phone.isEmpty()) {
             throw Errors.badRequest("Hồ sơ chưa có số điện thoại nên không gắn được tài khoản.", null, "NO_PHONE");
         }
-        User account = users.findByPhone(phone).orElse(null);
-        if (account != null && !"USER".equals(account.getRole())) {
-            throw staffPhone();
-        }
+        User account = users.findUserByPhone(phone).orElse(null);
         if (SELF.equals(relationship)) {
             String result = LINKED;
             if (account == null) {
@@ -464,29 +456,7 @@ public class PatientService {
     /** Tài khoản người dùng dùng số này mà chưa có hồ sơ chính chủ; null nếu không có. */
     private User accountWithoutSelfProfile(String phone) {
         if (phone == null || phone.isEmpty()) return null;
-        return users.findByPhone(phone).filter(u -> "USER".equals(u.getRole()) && !hasOwnSelfProfile(u.getId())).orElse(null);
-    }
-
-    /**
-     * Bảo đảm tài khoản người dùng có hồ sơ chính chủ (đổi vai trò nội bộ sang Người dùng). Có hồ sơ chưa gắn tài khoản
-     * cùng số điện thoại (tiếp tân tạo trước đó) thì nối hồ sơ cũ nhất vào tài khoản, giữ nguyên lịch sử khám; không có
-     * thì tạo mới. Thông tin tài khoản chép sang hồ sơ như khi tài khoản đổi thông tin.
-     */
-    @Transactional
-    public Patient ensureSelfProfile(User user) {
-        Patient self = findSelfProfile(user.getId());
-        if (self != null) return self;
-        Patient orphan = patients.findFirstByPhoneAndUserIdIsNullOrderByIdAsc(user.getPhone()).orElse(null);
-        if (orphan != null) {
-            orphan.setUserId(user.getId());
-            orphan.setRelationship(SELF);
-            patients.saveAndFlush(orphan);
-        } else {
-            createPatient(new PatientInput(user.getFullName(), user.getDob(), null, user.getGender(), user.getPhone(), user.getAddress(),
-                    null, null), user.getId(), SELF, user.getId());
-            patients.flush();
-        }
-        return syncSelfProfile(user);
+        return users.findUserByPhone(phone).filter(u -> !hasOwnSelfProfile(u.getId())).orElse(null);
     }
 
     @Transactional

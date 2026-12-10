@@ -81,6 +81,16 @@ class SeedTest extends IntegrationTest {
     }
 
     @Test
+    @DisplayName("[java] demo có một kỹ thuật viên dùng chung số với một Người dùng, mỗi bên đăng nhập theo cách riêng")
+    void demoNhanVienTrungSoNguoiDung() {
+        seeder.run(true);
+        assertThat(jdbc.queryForList("SELECT role FROM users WHERE phone = '0908000002' ORDER BY role", String.class))
+                .containsExactly("TECHNICIAN", "USER");
+        client().staff("ktv5@chuctu.vn");
+        client().post("/api/auth/login", Map.of("phone", "0908000002")).expectStatus(200);
+    }
+
+    @Test
     @DisplayName("[java] chế độ demo tạo dữ liệu mẫu đúng sức chứa khung giờ và chỉ tạo một lần")
     void demoSeedConsistent() {
         seeder.run(true);

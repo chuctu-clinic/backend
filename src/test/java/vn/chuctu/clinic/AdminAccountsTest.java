@@ -89,7 +89,7 @@ class AdminAccountsTest extends IntegrationTest {
     }
 
     @Test
-    @DisplayName("tạo tài khoản Người dùng phải nhập ngày sinh, giới tính, địa chỉ như lúc đăng ký trên website")
+    @DisplayName("tạo tài khoản (trừ Quản trị viên) phải nhập ngày sinh, giới tính, địa chỉ như lúc đăng ký trên website")
     void nguoiDungBatBuocDuTruong() {
         var admin = admin();
         var res = admin.post("/api/admin/accounts", body("fullName", "Tài Khoản Mới", "phone", "0920000001", "role", "USER"))
@@ -99,9 +99,19 @@ class AdminAccountsTest extends IntegrationTest {
         assertThat(fields.get("gender").stringValue()).isEqualTo("Cô chú vui lòng chọn giới tính.");
         assertThat(fields.get("address").stringValue()).isEqualTo("Vui lòng nhập địa chỉ.");
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM users WHERE phone = '0920000001'", Integer.class)).isZero();
-        // Tài khoản nội bộ không cần các ô này
-        admin.post("/api/admin/accounts", body("fullName", "Lễ Tân Mới", "phone", "0920000002", "role", "RECEPTIONIST",
-                "email", "letan2@chuctu.vn", "tempPassword", TEMP)).expectStatus(201);
+        // Tiếp tân, bác sĩ, kỹ thuật viên cũng phải nhập đủ các ô này
+        for (String role : List.of("RECEPTIONIST", "DOCTOR", "TECHNICIAN")) {
+            var staff = admin.post("/api/admin/accounts", body("fullName", "Nhân Viên Mới", "phone", "0920000002", "role", role,
+                    "email", "nv2@chuctu.vn", "tempPassword", TEMP)).expectStatus(400);
+            JsonNode staffFields = staff.json().get("error").get("fields");
+            assertThat(staffFields.has("dob")).as(role).isTrue();
+            assertThat(staffFields.has("gender")).as(role).isTrue();
+            assertThat(staffFields.has("address")).as(role).isTrue();
+        }
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM users WHERE phone = '0920000002'", Integer.class)).isZero();
+        // Quản trị viên không cần các ô này
+        admin.post("/api/admin/accounts", body("fullName", "Quản Trị Mới", "phone", "0920000003", "role", "ADMIN",
+                "email", "qt3@chuctu.vn", "tempPassword", TEMP)).expectStatus(201);
     }
 
     @Test
@@ -121,13 +131,45 @@ class AdminAccountsTest extends IntegrationTest {
     }
 
     @Test
+    @DisplayName("nhân viên được dùng số của Người dùng, hai Người dùng không được trùng số")
+    void soNhanVienDuocTrung() {
+        var admin = admin();
+        admin.post("/api/admin/accounts", newAccount()).expectStatus(201);
+        admin.post("/api/admin/accounts", newAccount("role", "DOCTOR", "email", "bs9@chuctu.vn", "tempPassword", TEMP)).expectStatus(201);
+        admin.post("/api/admin/accounts", newAccount("role", "TECHNICIAN", "email", "ktv9@chuctu.vn", "tempPassword", TEMP)).expectStatus(201);
+        var dup = admin.post("/api/admin/accounts", newAccount("fullName", "Người Khác")).expectStatus(409);
+        assertThat(errorCode(dup)).isEqualTo("PHONE_TAKEN");
+        var other = admin.post("/api/admin/accounts", newAccount("phone", "0920000002")).expectStatus(201).json().get("account");
+        String otherId = other.get("id").stringValue();
+        String bsId = String.valueOf(jdbc.queryForObject("SELECT id FROM users WHERE email = 'bs9@chuctu.vn'", Long.class));
+        // Đổi số bác sĩ thành số của một Người dùng: được
+        admin.patch("/api/admin/accounts/" + bsId, body("phone", "0920000002")).expectStatus(200);
+        // Đổi số Người dùng thành số của Người dùng khác: 409
+        var clash = admin.patch("/api/admin/accounts/" + otherId, body("phone", "0920000001")).expectStatus(409);
+        assertThat(errorCode(clash)).isEqualTo("PHONE_TAKEN");
+    }
+
+    @Test
+    @DisplayName("tạo tài khoản bác sĩ lưu ngày sinh, giới tính, địa chỉ nhưng không tạo hồ sơ khám")
+    void noiBoLuuThongTinHoSo() {
+        var account = admin().post("/api/admin/accounts", newAccount("role", "DOCTOR", "email", "bsmoi@chuctu.vn", "tempPassword", TEMP))
+                .expectStatus(201).json().get("account");
+        String id = account.get("id").stringValue();
+        assertThat(column("dob", id)).startsWith("1965-04-20");
+        assertThat(column("gender", id)).isEqualTo("NAM");
+        assertThat(column("address", id)).isEqualTo("12 Lê Lợi, Phường Bến Thành, TP. Hồ Chí Minh");
+        assertThat(account.get("gender").stringValue()).isEqualTo("NAM");
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM patients WHERE user_id = ?", Integer.class, Long.parseLong(id))).isZero();
+    }
+
+    @Test
     @DisplayName("tài khoản nội bộ cần mật khẩu tạm và phải đổi khi đăng nhập lần đầu (BR.33)")
     void noiBoCanMatKhauTam() {
         var admin = admin();
         var data = newAccount("role", "RECEPTIONIST", "email", "moi@chuctu.vn");
         var res = admin.post("/api/admin/accounts", data).expectStatus(400);
         assertThat(fields(res).has("tempPassword")).isTrue();
-        // A16: cùng mã PASSWORD_REQUIRED với đổi vai trò lên nội bộ khi thiếu mật khẩu tạm
+        // A16: thiếu mật khẩu tạm khi tạo tài khoản nội bộ trả mã PASSWORD_REQUIRED
         assertThat(res.json().get("error").get("code").stringValue()).isEqualTo("PASSWORD_REQUIRED");
         var withShort = new LinkedHashMap<>(data);
         withShort.put("tempPassword", "ngan");
@@ -170,20 +212,41 @@ class AdminAccountsTest extends IntegrationTest {
     }
 
     @Test
-    @DisplayName("số điện thoại và email không được trùng tài khoản khác")
+    @DisplayName("[java] email được trùng giữa Người dùng và tài khoản nội bộ")
+    void emailTrungGiuaHaiLoai() {
+        var admin = admin();
+        var user = admin.post("/api/admin/accounts", newAccount("email", "chung@email.com")).expectStatus(201).json().get("account");
+        var staff = admin.post("/api/admin/accounts", newAccount("phone", "0920000009", "role", "RECEPTIONIST", "email", "Chung@Email.com",
+                "tempPassword", TEMP)).expectStatus(201).json().get("account");
+        assertThat(staff.get("email").stringValue()).isEqualTo("chung@email.com");
+        // Sửa email sang email của tài khoản loại kia cũng được
+        admin.patch("/api/admin/accounts/" + user.get("id").stringValue(), body("email", "letan@chuctu.vn")).expectStatus(200);
+        // Đăng nhập nội bộ bằng email đó vào đúng tài khoản nhân viên
+        staffLogin("chung@email.com", TEMP).expectStatus(200);
+        staffLogin("letan@chuctu.vn", "ChucTu@2026").expectStatus(200);
+    }
+
+    @Test
+    @DisplayName("số điện thoại không trùng Người dùng khác, email không trùng tài khoản cùng loại")
     void khongTrungSoVaEmail() {
         var admin = admin();
         var first = admin.post("/api/admin/accounts", newAccount("role", "RECEPTIONIST", "email", "a@chuctu.vn", "tempPassword", TEMP))
                 .expectStatus(201).json().get("account");
         var second = admin.post("/api/admin/accounts", newAccount("phone", "0920000002")).expectStatus(201).json().get("account");
+        admin.post("/api/admin/accounts", newAccount("phone", "0920000003")).expectStatus(201);
 
-        var dup = admin.post("/api/admin/accounts", newAccount()).expectStatus(409);
+        var dup = admin.post("/api/admin/accounts", newAccount("phone", "0920000002")).expectStatus(409);
         assertThat(errorCode(dup)).isEqualTo("PHONE_TAKEN");
-        var phone = admin.patch("/api/admin/accounts/" + second.get("id").stringValue(), body("phone", first.get("phone").stringValue()))
+        var phone = admin.patch("/api/admin/accounts/" + second.get("id").stringValue(), body("phone", "0920000003"))
                 .expectStatus(409);
         assertThat(errorCode(phone)).isEqualTo("PHONE_TAKEN");
-        var email = admin.patch("/api/admin/accounts/" + second.get("id").stringValue(), body("email", "a@chuctu.vn")).expectStatus(409);
-        assertThat(errorCode(email)).isEqualTo("EMAIL_TAKEN");
+        // Email không trùng trong cùng loại tài khoản
+        admin.patch("/api/admin/accounts/" + second.get("id").stringValue(), body("email", "nd@email.com")).expectStatus(200);
+        var thirdUser = admin.post("/api/admin/accounts", newAccount("phone", "0920000004", "email", "ND@email.com")).expectStatus(409);
+        assertThat(errorCode(thirdUser)).isEqualTo("EMAIL_TAKEN");
+        var staffDup = admin.post("/api/admin/accounts", newAccount("phone", "0920000005", "role", "DOCTOR", "email", "a@chuctu.vn",
+                "tempPassword", TEMP)).expectStatus(409);
+        assertThat(errorCode(staffDup)).isEqualTo("EMAIL_TAKEN");
         // Giữ nguyên số của chính mình thì không tính là trùng
         admin.patch("/api/admin/accounts/" + first.get("id").stringValue(),
                 body("phone", first.get("phone").stringValue(), "fullName", "Tên Đã Sửa")).expectStatus(200);
@@ -276,32 +339,6 @@ class AdminAccountsTest extends IntegrationTest {
     // ---------- Đổi vai trò và đặt lại mật khẩu (BR.32, UC.8.5) ----------
 
     @Test
-    @DisplayName("lên vai trò nội bộ mà chưa có mật khẩu thì phải đặt mật khẩu tạm")
-    void lenVaiTroCanMatKhauTam() {
-        var admin = admin();
-        client().registerUser();
-        String id = idOf("0911000001");
-
-        var res = admin.put("/api/admin/accounts/" + id + "/role", body("role", "RECEPTIONIST")).expectStatus(400);
-        assertThat(errorCode(res)).isEqualTo("PASSWORD_REQUIRED");
-        assertThat(column("role", id)).isEqualTo("USER");
-
-        var noEmail = admin.put("/api/admin/accounts/" + id + "/role", body("role", "RECEPTIONIST", "tempPassword", TEMP)).expectStatus(400);
-        assertThat(errorCode(noEmail)).isEqualTo("EMAIL_REQUIRED");
-        var taken = admin.put("/api/admin/accounts/" + id + "/role",
-                body("role", "RECEPTIONIST", "tempPassword", TEMP, "email", "admin@chuctu.vn")).expectStatus(409);
-        assertThat(errorCode(taken)).isEqualTo("EMAIL_TAKEN");
-        assertThat(column("role", id)).isEqualTo("USER");
-
-        var account = admin.put("/api/admin/accounts/" + id + "/role",
-                body("role", "RECEPTIONIST", "tempPassword", TEMP, "email", "LenVaiTro@chuctu.vn")).expectStatus(200).json().get("account");
-        assertThat(account.get("role").stringValue()).isEqualTo("RECEPTIONIST");
-        assertThat(account.get("email").stringValue()).isEqualTo("lenvaitro@chuctu.vn");
-        assertThat(column("must_change_password", id)).isEqualTo("1");
-        staffLogin("0911000001", TEMP).expectStatus(200);
-    }
-
-    @Test
     @DisplayName("đổi vai trò sang Bác sĩ, Kỹ thuật viên và ngược lại; tạo thẳng tài khoản Bác sĩ, Kỹ thuật viên")
     void doiVaiTroBacSiKyThuatVien() {
         var admin = admin();
@@ -311,31 +348,11 @@ class AdminAccountsTest extends IntegrationTest {
             assertThat(account.get("role").stringValue()).isEqualTo(role);
             assertThat(column("role", receptionist)).isEqualTo(role);
         }
-        // Người dùng lên Kỹ thuật viên: như mọi vai trò nội bộ, cần mật khẩu tạm và email
-        client().registerUser();
-        String user = idOf("0911000001");
-        admin.put("/api/admin/accounts/" + user + "/role", body("role", "TECHNICIAN", "tempPassword", TEMP, "email", "ktv2@chuctu.vn"))
-                .expectStatus(200);
-        assertThat(column("role", user)).isEqualTo("TECHNICIAN");
-        staffLogin("0911000001", TEMP).expectStatus(200);
-
         var created = admin.post("/api/admin/accounts", newAccount("role", "DOCTOR", "phone", "0920000009", "email", "bs2@chuctu.vn",
                 "tempPassword", TEMP)).expectStatus(201).json().get("account");
         assertThat(created.get("role").stringValue()).isEqualTo("DOCTOR");
         JsonNode counts = admin.get("/api/admin/accounts").expectStatus(200).json().get("roleCounts");
         assertThat(counts.get("DOCTOR").intValue()).isEqualTo(2);
-        assertThat(counts.get("TECHNICIAN").intValue()).isEqualTo(1);
-    }
-
-    @Test
-    @DisplayName("đã có mật khẩu nhưng chưa có email thì đổi vai trò chỉ cần nhập email")
-    void daCoMatKhauChuaCoEmail() {
-        var admin = admin();
-        String receptionist = idOfRole("RECEPTIONIST");
-        jdbc.update("UPDATE users SET email = NULL WHERE id = ?", Long.parseLong(receptionist));
-        var res = admin.put("/api/admin/accounts/" + receptionist + "/role", body("role", "ADMIN")).expectStatus(400);
-        assertThat(errorCode(res)).isEqualTo("EMAIL_REQUIRED");
-        admin.put("/api/admin/accounts/" + receptionist + "/role", body("role", "ADMIN", "email", "moi@chuctu.vn")).expectStatus(200);
     }
 
     @Test
@@ -345,6 +362,29 @@ class AdminAccountsTest extends IntegrationTest {
         String receptionist = idOfRole("RECEPTIONIST");
         admin.put("/api/admin/accounts/" + receptionist + "/role", body("role", "ADMIN")).expectStatus(200);
         assertThat(column("role", receptionist)).isEqualTo("ADMIN");
+    }
+
+    @Test
+    @DisplayName("không đổi vai trò giữa Người dùng và nội bộ, giữa các vai trò nội bộ thì được")
+    void khongDoiQuaRanhGioi() {
+        var admin = admin();
+        client().registerUser();
+        String user = idOf("0911000001");
+        String doctor = String.valueOf(createUser("DOCTOR").getId());
+        for (var c : List.of(new String[] {user, "DOCTOR"}, new String[] {user, "ADMIN"}, new String[] {doctor, "USER"})) {
+            var res = admin.put("/api/admin/accounts/" + c[0] + "/role", body("role", c[1])).expectStatus(400);
+            assertThat(errorCode(res)).isEqualTo("ROLE_CROSS");
+            assertThat(res.json().get("error").get("message").stringValue())
+                    .isEqualTo("Không đổi được giữa Người dùng và tài khoản nội bộ. Cô chú tạo tài khoản mới cho vai trò này.");
+        }
+        assertThat(column("role", user)).isEqualTo("USER");
+        assertThat(column("role", doctor)).isEqualTo("DOCTOR");
+        admin.put("/api/admin/accounts/" + doctor + "/role", body("role", "TECHNICIAN")).expectStatus(200);
+        admin.put("/api/admin/accounts/" + doctor + "/role", body("role", "ADMIN")).expectStatus(200);
+        assertThat(column("role", doctor)).isEqualTo("ADMIN");
+        // Tự hạ mình xuống Người dùng vẫn báo lỗi tự hạ quyền như cũ
+        var self = admin.put("/api/admin/accounts/" + idOf("0900000001") + "/role", body("role", "USER")).expectStatus(400);
+        assertThat(self.json().get("error").get("message").stringValue()).isEqualTo("Không tự hạ quyền tài khoản đang đăng nhập.");
     }
 
     @Test
@@ -406,10 +446,10 @@ class AdminAccountsTest extends IntegrationTest {
     void javaDoiVaiTroCoHieuLucNgay() {
         var admin = admin();
         var receptionist = client().staff();
-        receptionist.get("/api/staff/queue").expectStatus(200);
-        admin.put("/api/admin/accounts/" + idOfRole("RECEPTIONIST") + "/role", body("role", "USER")).expectStatus(200);
-        receptionist.get("/api/staff/queue").expectStatus(403);
-        receptionist.get("/api/me").expectStatus(200);
+        // Danh sách xếp lịch trực chỉ dành cho tiếp tân và admin: đổi sang Bác sĩ thì bị từ chối ngay
+        receptionist.get("/api/staff/duty-roster/candidates").expectStatus(200);
+        admin.put("/api/admin/accounts/" + idOfRole("RECEPTIONIST") + "/role", body("role", "DOCTOR")).expectStatus(200);
+        receptionist.get("/api/staff/duty-roster/candidates").expectStatus(403);
     }
 
     @Test
@@ -429,11 +469,6 @@ class AdminAccountsTest extends IntegrationTest {
         assertThat(errorCode(update)).isEqualTo("VALIDATION");
         assertThat(fields(update).has("email")).isTrue();
         assertThat(column("email", receptionist)).isEqualTo("letan@chuctu.vn");
-
-        client().registerUser();
-        var role = admin.put("/api/admin/accounts/" + idOf("0911000001") + "/role",
-                body("role", "RECEPTIONIST", "tempPassword", TEMP, "email", tooLong)).expectStatus(400);
-        assertThat(fields(role).has("email")).isTrue();
 
         // Quên mật khẩu chỉ đọc email nên giữ cách của Node: trả lời như thường, không báo lỗi độ dài
         client().post("/api/auth/staff/forgot-password", body("email", tooLong)).expectStatus(200);

@@ -30,50 +30,8 @@ class AccountSelfProfileTest extends IntegrationTest {
 
     private long newReceptionist(TestClient admin, String phone) {
         admin.post("/api/admin/accounts", body("fullName", "Lễ Tân Cũ", "phone", phone, "role", "RECEPTIONIST", "email",
-                phone + "@chuctu.vn", "tempPassword", TEMP)).expectStatus(201);
+                phone + "@chuctu.vn", "tempPassword", TEMP, "dob", "1980-05-10", "gender", "NU", "address", "12 Lê Lợi, Phường Bến Thành, TP. Hồ Chí Minh")).expectStatus(201);
         return idOf(phone);
-    }
-
-    @Test
-    @DisplayName("[java] đổi tài khoản nội bộ sang Người dùng thì tạo hồ sơ chính chủ")
-    void doiSangNguoiDungTaoHoSo() {
-        var admin = admin();
-        long id = newReceptionist(admin, "0920000101");
-        assertThat(selfProfiles(id)).isZero();
-
-        admin.put("/api/admin/accounts/" + id + "/role", body("role", "USER")).expectStatus(200);
-
-        assertThat(selfProfiles(id)).isEqualTo(1);
-        var self = patients.findFirstByUserIdAndRelationshipOrderByIdAsc(id, "BAN_THAN").orElseThrow();
-        assertThat(self.getPhone()).isEqualTo("0920000101");
-        assertThat(self.getFullName()).isEqualTo("Lễ Tân Cũ");
-
-        // Đổi qua lại lần nữa không sinh thêm hồ sơ
-        admin.put("/api/admin/accounts/" + id + "/role", body("role", "RECEPTIONIST")).expectStatus(200);
-        admin.put("/api/admin/accounts/" + id + "/role", body("role", "USER")).expectStatus(200);
-        assertThat(selfProfiles(id)).isEqualTo(1);
-    }
-
-    @Test
-    @DisplayName("[java] đổi sang Người dùng mà đã có hồ sơ cũ cùng số chưa thuộc tài khoản nào thì nối hồ sơ đó, giữ mã bệnh nhân")
-    void doiSangNguoiDungNoiHoSoCu() {
-        var admin = admin();
-        long id = newReceptionist(admin, "0920000102");
-        // Hồ sơ cũ chưa thuộc tài khoản nào (dữ liệu trước khi tạo hồ sơ tại quầy đi kèm tài khoản)
-        Patient orphan = new Patient();
-        orphan.setPatientCode("CT-BN-TEST-1");
-        orphan.setFullName("Lễ Tân Cũ");
-        orphan.setPhone("0920000102");
-        orphan.setBirthYear(1980);
-        long orphanId = patients.save(orphan).getId();
-
-        admin.put("/api/admin/accounts/" + id + "/role", body("role", "USER")).expectStatus(200);
-
-        Patient linked = patients.findById(orphanId).orElseThrow();
-        assertThat(linked.getUserId()).isEqualTo(id);
-        assertThat(linked.getRelationship()).isEqualTo("BAN_THAN");
-        assertThat(linked.getPatientCode()).isEqualTo("CT-BN-TEST-1");
-        assertThat(selfProfiles(id)).isEqualTo(1);
     }
 
     @Test
@@ -95,12 +53,12 @@ class AccountSelfProfileTest extends IntegrationTest {
     }
 
     @Test
-    @DisplayName("[java] số của tài khoản nội bộ thì tiếp tân không tạo được hồ sơ")
+    @DisplayName("[java] số của tài khoản nội bộ thì tiếp tân vẫn tạo được hồ sơ, hồ sơ không thuộc tài khoản nhân viên")
     void soTaiKhoanNoiBoKhongNoi() {
         var admin = admin();
-        newReceptionist(admin, "0920000103");
-        var res = client().staff().post("/api/staff/patients", body("fullName", "Người Khác", "dob", "1970-01-01", "gender", "NU", "address", "Hà Nội", "phone", "0920000103"))
-                .expectStatus(409);
-        assertThat(res.json().get("error").get("code").stringValue()).isEqualTo("STAFF_PHONE");
+        long staffId = newReceptionist(admin, "0920000103");
+        client().staff().post("/api/staff/patients", body("fullName", "Người Khác", "dob", "1970-01-01", "gender", "NU", "address", "Hà Nội", "phone", "0920000103"))
+                .expectStatus(201);
+        assertThat(selfProfiles(staffId)).isZero();
     }
 }

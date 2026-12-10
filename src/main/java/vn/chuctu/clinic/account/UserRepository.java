@@ -14,13 +14,24 @@ import org.springframework.transaction.annotation.Transactional;
 
 public interface UserRepository extends JpaRepository<User, Long> {
 
-    boolean existsByPhone(String phone);
+    /** Tài khoản Người dùng dùng số này (số chỉ duy nhất trong Người dùng; số của nhân viên chỉ để liên lạc). */
+    @Query("select u from User u where u.phone = :phone and u.role = 'USER'")
+    Optional<User> findUserByPhone(@Param("phone") String phone);
 
-    Optional<User> findByPhone(String phone);
+    @Query("select count(u) > 0 from User u where u.phone = :phone and u.role = 'USER'")
+    boolean existsUserByPhone(@Param("phone") String phone);
 
-    Optional<User> findByEmail(String email);
+    // Email chỉ duy nhất trong từng loại tài khoản (Người dùng / nội bộ): một người có thể dùng cùng email cho cả hai.
 
-    boolean existsByEmailAndIdNot(String email, Long id);
+    /** Tài khoản nội bộ có email này (đăng nhập nội bộ, quên mật khẩu). */
+    @Query("select u from User u where u.email = :email and u.role <> 'USER'")
+    Optional<User> findStaffByEmail(@Param("email") String email);
+
+    @Query("select count(u) > 0 from User u where u.email = :email and u.role <> 'USER' and (:excludeId is null or u.id <> :excludeId)")
+    boolean existsStaffEmail(@Param("email") String email, @Param("excludeId") Long excludeId);
+
+    @Query("select count(u) > 0 from User u where u.email = :email and u.role = 'USER' and (:excludeId is null or u.id <> :excludeId)")
+    boolean existsUserEmail(@Param("email") String email, @Param("excludeId") Long excludeId);
 
     /** Nhân viên đang hoạt động của một vai trò, để chọn người phụ trách bệnh nhân. */
     List<User> findByRoleAndActiveTrueOrderByFullNameAsc(String role);
@@ -56,7 +67,8 @@ public interface UserRepository extends JpaRepository<User, Long> {
     @Query("update User u set u.lastLoginAt = :now, u.updatedAt = :now where u.id = :id")
     int recordLogin(@Param("id") Long id, @Param("now") Instant now);
 
-    boolean existsByPhoneAndIdNot(String phone, Long id);
+    @Query("select count(u) > 0 from User u where u.phone = :phone and u.role = 'USER' and u.id <> :id")
+    boolean existsUserByPhoneAndIdNot(@Param("phone") String phone, @Param("id") Long id);
 
     /**
      * Danh sách tài khoản cho Admin. {@code pattern} là mẫu LIKE đã escape (Likes.contains) hoặc null; dấu escape ghi rõ là gạch

@@ -95,7 +95,7 @@ class AuthTest extends IntegrationTest {
     }
 
     private User staffByEmail(String email) {
-        return users.findByEmail(email).orElseThrow();
+        return users.findStaffByEmail(email).orElseThrow();
     }
 
     // ---------- Đăng ký và đăng nhập người dùng (auth.test.js) ----------
@@ -107,6 +107,17 @@ class AuthTest extends IntegrationTest {
         var me = agent.get("/api/me").expectStatus(200).json();
         assertThat(me.get("user").get("phone").stringValue()).isEqualTo("0911000001");
         assertThat(me.get("patientCode").stringValue()).matches("^CT-BN-\\d{2}-\\d{4}$");
+    }
+
+    @Test
+    @DisplayName("[java] số của nhân viên vẫn đăng ký và đăng nhập trang Người dùng được")
+    void soNhanVienDangKyNguoiDung() {
+        User doctor = createUser("DOCTOR");
+        var agent = client().registerUser(doctor.getPhone(), "Bác Sĩ Đi Khám");
+        JsonNode me = agent.get("/api/me").expectStatus(200).json().get("user");
+        assertThat(me.get("role").stringValue()).isEqualTo("USER");
+        assertThat(me.get("id").stringValue()).isNotEqualTo(String.valueOf(doctor.getId()));
+        client().post("/api/auth/login", Map.of("phone", doctor.getPhone())).expectStatus(200);
     }
 
     @Test
@@ -188,11 +199,19 @@ class AuthTest extends IntegrationTest {
     // ---------- Tài khoản nội bộ ----------
 
     @Test
-    @DisplayName("tiếp tân đăng nhập bằng email hoặc số điện thoại và mật khẩu (BR.06)")
+    @DisplayName("tiếp tân đăng nhập bằng email và mật khẩu, nhập số điện thoại thì báo sai (BR.06)")
     void tiepTanDangNhap() {
         client().staff("letan@chuctu.vn");
-        client().staff("0900000002");
-        client().post("/api/auth/staff/login", Map.of("identifier", "letan@chuctu.vn", "password", "sai-mat-khau")).expectStatus(401);
+        client().post("/api/auth/staff/login", Map.of("identifier", "  LeTan@ChucTu.vn ", "password", TestClient.DEFAULT_PASSWORD))
+                .expectStatus(200);
+        for (String id : List.of("0900000002", "0900 000 002", "khong-co@chuctu.vn")) {
+            var res = client().post("/api/auth/staff/login", Map.of("identifier", id, "password", TestClient.DEFAULT_PASSWORD))
+                    .expectStatus(401);
+            assertThat(errorMessage(res)).isEqualTo("Email hoặc mật khẩu chưa đúng.");
+        }
+        var wrong = client().post("/api/auth/staff/login", Map.of("identifier", "letan@chuctu.vn", "password", "sai-mat-khau"))
+                .expectStatus(401);
+        assertThat(errorMessage(wrong)).isEqualTo("Email hoặc mật khẩu chưa đúng.");
     }
 
     @Test
@@ -220,9 +239,9 @@ class AuthTest extends IntegrationTest {
     void taiKhoanNoiBoMoiDoiMatKhauTam() {
         var admin = client().staff("admin@chuctu.vn");
         admin.post("/api/admin/accounts", Map.of("fullName", "Lễ Tân Mới", "phone", "0900000099", "email", "letanmoi@chuctu.vn",
-                "role", "RECEPTIONIST", "tempPassword", "TamThoi123")).expectStatus(201);
+                "role", "RECEPTIONIST", "tempPassword", "TamThoi123", "dob", "1980-05-10", "gender", "NU", "address", "12 Lê Lợi, Phường Bến Thành, TP. Hồ Chí Minh")).expectStatus(201);
         var agent = client();
-        agent.post("/api/auth/staff/login", Map.of("identifier", "0900000099", "password", "TamThoi123")).expectStatus(200);
+        agent.post("/api/auth/staff/login", Map.of("identifier", "letanmoi@chuctu.vn", "password", "TamThoi123")).expectStatus(200);
         agent.get("/api/staff/queue").expectStatus(403);
         agent.post("/api/auth/change-password", Map.of("currentPassword", "TamThoi123", "newPassword", "MatKhauMoi456")).expectStatus(200);
         agent.get("/api/staff/queue").expectStatus(200);
@@ -319,7 +338,7 @@ class AuthTest extends IntegrationTest {
     void matKhauTamTu8KyTu() {
         var admin = client().staff("admin@chuctu.vn");
         var res = admin.post("/api/admin/accounts", Map.of("fullName", "Lễ Tân", "phone", "0900000098", "email", "letan98@chuctu.vn",
-                "role", "RECEPTIONIST", "tempPassword", "123")).expectStatus(400);
+                "role", "RECEPTIONIST", "tempPassword", "123", "dob", "1980-05-10", "gender", "NU", "address", "12 Lê Lợi, Phường Bến Thành, TP. Hồ Chí Minh")).expectStatus(400);
         assertThat(fields(res).get("tempPassword").stringValue()).isNotEmpty();
     }
 
@@ -492,8 +511,17 @@ class AuthTest extends IntegrationTest {
         var res = client().post("/api/auth/register", bad).expectStatus(400);
         assertThat(fields(res).get("email").stringValue()).isEqualTo("Email chưa đúng, ví dụ ten@email.com.");
 
+        // Email của nhân viên thì Người dùng vẫn dùng được (hai loại tài khoản tách riêng)
         var staff = createUser("RECEPTIONIST");
         jdbc.update("UPDATE users SET email = 'quay.test@chuctu.vn' WHERE id = ?", staff.getId());
+        var staffEmail = new java.util.HashMap<>(registration("0911000015"));
+        staffEmail.put("email", "Quay.Test@chuctu.vn");
+        var browser = client();
+        var sent = browser.post("/api/auth/register", staffEmail).expectStatus(200).json();
+        browser.post("/api/auth/register/verify", Map.of("phone", "0911000015", "code", sent.get("devCode").stringValue()))
+                .expectStatus(201);
+        assertThat(users.findUserByPhone("0911000015").orElseThrow().getEmail()).isEqualTo("quay.test@chuctu.vn");
+
         var taken = new java.util.HashMap<>(registration("0911000014"));
         taken.put("email", "Quay.Test@chuctu.vn");
         var conflict = client().post("/api/auth/register", taken).expectStatus(409);
@@ -817,7 +845,7 @@ class AuthTest extends IntegrationTest {
         users.save(staff);
 
         var agent = client();
-        var login = agent.post("/api/auth/staff/login", Map.of("identifier", "0900000099", "password", "TamThoi123")).expectStatus(200);
+        var login = agent.post("/api/auth/staff/login", Map.of("identifier", "letanmoi@chuctu.vn", "password", "TamThoi123")).expectStatus(200);
         assertThat(login.json().get("user").get("mustChangePassword").booleanValue()).isTrue();
         agent.get("/api/staff/queue").expectStatus(403);
         var changed = agent.post("/api/auth/change-password", Map.of("currentPassword", "TamThoi123", "newPassword", "MatKhauMoi456"))
@@ -827,9 +855,9 @@ class AuthTest extends IntegrationTest {
     }
 
     @Test
-    @DisplayName("[java] đăng nhập nội bộ: số có dấu phân cách, email viết hoa, tài khoản khoá, vai trò USER")
+    @DisplayName("[java] đăng nhập nội bộ: số điện thoại không dùng được, email viết hoa, tài khoản khoá, vai trò USER")
     void dangNhapNoiBoCacTruongHop() {
-        client().post("/api/auth/staff/login", Map.of("identifier", "  0900.000.002 ", "password", "ChucTu@2026")).expectStatus(200);
+        client().post("/api/auth/staff/login", Map.of("identifier", "  0900.000.002 ", "password", "ChucTu@2026")).expectStatus(401);
         client().post("/api/auth/staff/login", Map.of("identifier", "LETAN@CHUCTU.VN", "password", "ChucTu@2026")).expectStatus(200);
         var last = staffByEmail("letan@chuctu.vn");
         assertThat(last.getLastLoginAt()).isNotNull();
@@ -846,11 +874,13 @@ class AuthTest extends IntegrationTest {
         User user = createUser("USER");
         user.setPasswordHash(auth.hashPassword("MatKhau12345"));
         users.save(user);
-        var res = client().post("/api/auth/staff/login", Map.of("identifier", user.getPhone(), "password", "MatKhau12345")).expectStatus(401);
-        assertThat(errorMessage(res)).isEqualTo("Số điện thoại/email hoặc mật khẩu chưa đúng.");
+        user.setEmail("nguoidung@chuctu.vn");
+        users.save(user);
+        var res = client().post("/api/auth/staff/login", Map.of("identifier", "nguoidung@chuctu.vn", "password", "MatKhau12345")).expectStatus(401);
+        assertThat(errorMessage(res)).isEqualTo("Email hoặc mật khẩu chưa đúng.");
 
         var empty = client().post("/api/auth/staff/login", "{\"identifier\":\"  \",\"password\":\"\"}").expectStatus(400);
-        assertThat(fields(empty).get("identifier").stringValue()).isEqualTo("Vui lòng nhập số điện thoại hoặc email.");
+        assertThat(fields(empty).get("identifier").stringValue()).isEqualTo("Vui lòng nhập email.");
         assertThat(fields(empty).get("password").stringValue()).isEqualTo("Vui lòng nhập mật khẩu.");
         var missing = client().post("/api/auth/staff/login", "{}").expectStatus(400);
         assertThat(fields(missing).get("identifier").stringValue()).isEqualTo("Required");

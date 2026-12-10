@@ -95,15 +95,18 @@ Chỉ có khi chạy ở máy (không phải production). Đổi được bằng
 
 | Vai trò | Đăng nhập ở | Tài khoản | Mật khẩu |
 | --- | --- | --- | --- |
-| Admin | `/noi-bo/dang-nhap` | `admin@chuctu.vn` hoặc `0900000001` | `ChucTu@2026` |
-| Tiếp tân | `/noi-bo/dang-nhap` | `letan@chuctu.vn` hoặc `0900000002` | `ChucTu@2026` |
-| Bác sĩ | `/noi-bo/dang-nhap` | `bacsi@chuctu.vn` hoặc `0900000003` | `ChucTu@2026` |
-| Kỹ thuật viên | `/noi-bo/dang-nhap` | `ktv@chuctu.vn` hoặc `0900000004` | `ChucTu@2026` |
-| Bác sĩ 2 | `/noi-bo/dang-nhap` | `bacsi2@chuctu.vn` hoặc `0900000005` (chỉ có ở chế độ demo) | `ChucTu@2026` |
-| Kỹ thuật viên 2 | `/noi-bo/dang-nhap` | `ktv2@chuctu.vn` hoặc `0900000006` (chỉ có ở chế độ demo) | `ChucTu@2026` |
+| Admin | `/noi-bo/dang-nhap` | `admin@chuctu.vn` | `ChucTu@2026` |
+| Tiếp tân | `/noi-bo/dang-nhap` | `letan@chuctu.vn` | `ChucTu@2026` |
+| Bác sĩ | `/noi-bo/dang-nhap` | `bacsi@chuctu.vn` | `ChucTu@2026` |
+| Kỹ thuật viên | `/noi-bo/dang-nhap` | `ktv@chuctu.vn` | `ChucTu@2026` |
+| Bác sĩ 2–5 | `/noi-bo/dang-nhap` | `bacsi2@chuctu.vn` … `bacsi5@chuctu.vn` (chỉ có ở chế độ demo) | `ChucTu@2026` |
+| Kỹ thuật viên 2–5 | `/noi-bo/dang-nhap` | `ktv2@chuctu.vn` … `ktv5@chuctu.vn` (chỉ có ở chế độ demo) | `ChucTu@2026` |
+| Tiếp tân 2–5 | `/noi-bo/dang-nhap` | `letan2@chuctu.vn` … `letan5@chuctu.vn` (chỉ có ở chế độ demo) | `ChucTu@2026` |
 | Người dùng | `/dang-nhap` | Số `0987654321` (chỉ có ở chế độ demo) hoặc tự đăng ký | Không dùng mật khẩu |
 
-Người dùng đăng nhập bằng số điện thoại và mã 6 số. Khi `SMS_PROVIDER=console`, mã hiện ngay trên màn hình nhập mã và trong log server.
+Nhân viên nội bộ chỉ đăng nhập bằng email và mật khẩu; số điện thoại của nhân viên chỉ để liên lạc. Người dùng đăng nhập bằng số điện thoại và mã 6 số. Khi `SMS_PROVIDER=console`, mã hiện ngay trên màn hình nhập mã và trong log server.
+
+Ở chế độ demo, kỹ thuật viên `ktv5@chuctu.vn` dùng chung số `0908000002` với một Người dùng mẫu, để minh hoạ một người vừa là nhân viên vừa là bệnh nhân.
 
 ---
 
@@ -153,7 +156,7 @@ Biến để trống thì dùng giá trị mặc định. Biến môi trường 
 | `SEED_ADMIN_PHONE`, `SEED_ADMIN_EMAIL`, `SEED_ADMIN_NAME`, `SEED_ADMIN_PASSWORD` | Tài khoản Admin |
 | `SEED_RECEPTIONIST_PHONE`, `SEED_RECEPTIONIST_EMAIL`, `SEED_RECEPTIONIST_NAME`, `SEED_RECEPTIONIST_PASSWORD` | Tài khoản Tiếp tân |
 
-- Chỉ tạo khi chưa có tài khoản với số điện thoại đó. Đổi mật khẩu ở đây **không** đổi mật khẩu của tài khoản đã có.
+- Chỉ tạo khi chưa có tài khoản với email đó. Đổi mật khẩu ở đây **không** đổi mật khẩu của tài khoản đã có.
 - Production **bắt buộc** có `SEED_ADMIN_PASSWORD` (ít nhất 8 ký tự, khác mật khẩu mẫu). Không đặt `SEED_RECEPTIONIST_PASSWORD` thì không tạo Tiếp tân, Admin tự thêm sau.
 
 ### Gửi mã xác nhận
@@ -268,6 +271,17 @@ Biến môi trường cần đặt trên server:
 
 Nhớ thêm tên miền của trang web vào **Authorized domains** trên Firebase.
 
+**Trước khi đưa bản tách tài khoản nội bộ lên (migration `V12`, `V13`)**, kiểm tra trên cơ sở dữ liệu thật:
+
+```sql
+-- Nhân viên không có email sẽ không đăng nhập được nữa (mong đợi: 0 dòng; nếu có thì Admin nhập email trước)
+SELECT id, full_name, phone FROM users WHERE role <> 'USER' AND (email IS NULL OR email = '');
+-- Nhân viên còn hồ sơ khám (từng là Người dùng): hồ sơ vẫn xem được ở khu nội bộ; muốn xem trên website thì
+-- tạo tài khoản Người dùng cho người đó rồi tiếp tân gắn hồ sơ
+SELECT u.id, u.full_name, COUNT(p.id) AS so_ho_so FROM users u JOIN patients p ON p.user_id = u.id
+WHERE u.role <> 'USER' GROUP BY u.id, u.full_name;
+```
+
 ---
 
 ## 9. Cấu trúc mã nguồn
@@ -345,9 +359,12 @@ Mọi quy tắc đều được kiểm tra ở server. Giao diện ẩn hay hi�
 
 **Tài khoản**
 - Khoá tài khoản hay đổi vai trò có hiệu lực ngay.
+- Người dùng và nhân viên là hai loại tài khoản riêng. Người dùng đăng nhập trang bệnh nhân bằng số điện thoại và mã xác nhận; nhân viên (Tiếp tân, Bác sĩ, Kỹ thuật viên, Admin) đăng nhập khu nội bộ chỉ bằng email và mật khẩu.
+- Số điện thoại chỉ duy nhất trong các tài khoản Người dùng. Số của nhân viên do Admin nhập để liên lạc, được trùng với bất kỳ tài khoản nào, kể cả tài khoản Người dùng của chính người đó. Email (nếu có) chỉ duy nhất trong từng loại: hai Người dùng không trùng email, hai nhân viên cũng vậy, nhưng tài khoản Người dùng và tài khoản nội bộ được dùng chung một email. Đăng nhập nội bộ và quên mật khẩu chỉ tìm email trong tài khoản nội bộ.
+- Không đổi vai trò qua lại giữa Người dùng và nhân viên (lỗi `ROLE_CROSS`): người dùng muốn làm nhân viên thì Admin tạo tài khoản nội bộ mới; nhân viên nghỉ việc thì khoá tài khoản. Giữa các vai trò nội bộ vẫn đổi được.
 - Nhân viên dùng mật khẩu tạm phải đổi mật khẩu trước khi làm việc.
 - Tạo hồ sơ là tạo tài khoản và ngược lại. Đăng ký trên website, tiếp tân tạo hồ sơ tại quầy và Admin tạo tài khoản Người dùng đều bắt buộc cùng các ô: họ tên, số điện thoại, ngày sinh, giới tính, địa chỉ (email không bắt buộc). Tài khoản luôn có sẵn hồ sơ "Bản thân" đủ thông tin; bệnh nhân đăng nhập bằng số điện thoại và mã xác nhận để xem phiếu khám và kết quả khám.
-- Tiếp tân tạo hồ sơ với số đã có tài khoản: tài khoản chưa có hồ sơ "Bản thân" thì hồ sơ thành hồ sơ "Bản thân"; đã có thì tiếp tân chọn quan hệ để thêm hồ sơ làm người nhà của tài khoản đó (tối đa 10 hồ sơ). Số của tài khoản nội bộ thì không tạo được.
+- Tiếp tân tạo hồ sơ với số đã có tài khoản: tài khoản chưa có hồ sơ "Bản thân" thì hồ sơ thành hồ sơ "Bản thân"; đã có thì tiếp tân chọn quan hệ để thêm hồ sơ làm người nhà của tài khoản đó (tối đa 10 hồ sơ). Số trùng với nhân viên thì xử lý như số chưa có tài khoản Người dùng.
 - Hồ sơ chưa thuộc tài khoản nào: tiếp tân gắn vào tài khoản của số điện thoại trong hồ sơ, làm "Bản thân" (tạo tài khoản nếu chưa có) hoặc làm người nhà của tài khoản có sẵn. Bệnh nhân tự đăng ký trên website thì không tự nối hồ sơ cũ.
 
 **Mã số**

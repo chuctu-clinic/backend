@@ -6,6 +6,7 @@ import java.time.temporal.ChronoUnit;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicBoolean;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Sort;
@@ -19,7 +20,6 @@ import vn.chuctu.clinic.common.Body;
 import vn.chuctu.clinic.common.Constants;
 import vn.chuctu.clinic.common.Errors;
 import vn.chuctu.clinic.common.Likes;
-import vn.chuctu.clinic.common.Opt;
 import vn.chuctu.clinic.common.Paging;
 import vn.chuctu.clinic.common.Rules;
 import vn.chuctu.clinic.patient.Patient;
@@ -84,12 +84,16 @@ public class AccountService {
 
     // ---------- Quản lý tài khoản của Admin ----------
 
-    /** Số điện thoại và email (nếu có) chưa thuộc tài khoản nào khác {@code excludeId}. */
-    private void assertUnique(String phone, String email, Long excludeId) {
-        if (phone != null && (excludeId == null ? users.existsByPhone(phone) : users.existsByPhoneAndIdNot(phone, excludeId))) {
+    /**
+     * Email (nếu có) chưa thuộc tài khoản cùng loại khác {@code excludeId}: Người dùng và nội bộ được dùng chung một email. Số điện
+     * thoại chỉ kiểm khi {@code userAccount}: số chỉ duy nhất trong các tài khoản Người dùng, còn số của nhân viên chỉ để liên lạc
+     * nên được trùng.
+     */
+    private void assertUnique(String phone, boolean userAccount, String email, Long excludeId) {
+        if (userAccount && phone != null && (excludeId == null ? users.existsUserByPhone(phone) : users.existsUserByPhoneAndIdNot(phone, excludeId))) {
             throw Errors.conflict(PHONE_TAKEN, "PHONE_TAKEN", Map.of("fields", Map.of("phone", PHONE_TAKEN)));
         }
-        if (email != null && (excludeId == null ? users.findByEmail(email).isPresent() : users.existsByEmailAndIdNot(email, excludeId))) {
+        if (email != null && (userAccount ? users.existsUserEmail(email, excludeId) : users.existsStaffEmail(email, excludeId))) {
             throw Errors.conflict(EMAIL_TAKEN, "EMAIL_TAKEN", Map.of("fields", Map.of("email", EMAIL_TAKEN)));
         }
     }
@@ -105,8 +109,8 @@ public class AccountService {
     }
 
     /** Hai yêu cầu cùng lúc chọn một số hay email: khoá duy nhất của database chặn, báo như lúc kiểm tra trước. */
-    private RuntimeException clash(DataIntegrityViolationException e, String phone, String email, Long excludeId) {
-        assertUnique(phone, email, excludeId);
+    private RuntimeException clash(DataIntegrityViolationException e, String phone, boolean userAccount, String email, Long excludeId) {
+        assertUnique(phone, userAccount, email, excludeId);
         return e;
     }
 
@@ -134,11 +138,10 @@ public class AccountService {
     /** Admin thêm tài khoản; tài khoản nội bộ phải có email và mật khẩu tạm tối thiểu 8 ký tự (BR.33). */
     public User createAccount(CreateData data) {
         String email = data.email().get();
-        assertUnique(data.phone(), email, null);
+        assertUnique(data.phone(), "USER".equals(data.role()), email, null);
         boolean internal = Constants.STAFF_ROLES.contains(data.role());
         if (internal && !has(email)) throw emailRequired();
         if (internal && (data.tempPassword() == null || data.tempPassword().length() < Rules.MIN_PASSWORD_LENGTH)) {
-            // Cùng mã với đổi vai trò lên nội bộ khi thiếu mật khẩu tạm (A16)
             throw Errors.badRequest(TEMP_PASSWORD_MIN, Map.of("fields", Map.of("tempPassword", TEMP_PASSWORD_MIN)), "PASSWORD_REQUIRED");
         }
         String hash = internal ? auth.hashPassword(data.tempPassword()) : null;
@@ -163,7 +166,7 @@ public class AccountService {
                 return user;
             });
         } catch (DataIntegrityViolationException e) {
-            throw clash(e, data.phone(), email, null);
+            throw clash(e, data.phone(), "USER".equals(data.role()), email, null);
         }
     }
 
@@ -171,13 +174,16 @@ public class AccountService {
     public User updateAccount(long id, UpdateData data) {
         String phone = data.phone().get();
         String email = data.email().get();
+        // Vai trò đọc trong giao dịch, giữ lại để báo lỗi trùng đúng loại tài khoản nếu DB từ chối lúc ghi
+        AtomicBoolean userAccount = new AtomicBoolean();
         try {
             return tx.execute(status -> {
                 User user = getAccount(id);
+                userAccount.set("USER".equals(user.getRole()));
                 PatientService.assertFresh(user.getInfoUpdatedAt() != null ? user.getInfoUpdatedAt() : user.getCreatedAt(),
                         data.expectedUpdatedAt());
                 if (user.isStaff() && data.email().isPresent() && email == null) throw emailRequired();
-                assertUnique(phone, email, user.getId());
+                assertUnique(phone, userAccount.get(), email, user.getId());
                 if (data.fullName().isPresent()) user.setFullName(data.fullName().get());
                 if (data.phone().isPresent()) user.setPhone(phone);
                 if (data.address().isPresent()) user.setAddress(data.address().get());
@@ -188,7 +194,7 @@ public class AccountService {
                 return user;
             });
         } catch (DataIntegrityViolationException e) {
-            throw clash(e, phone, email, id);
+            throw clash(e, phone, userAccount.get(), email, id);
         }
     }
 
@@ -200,44 +206,23 @@ public class AccountService {
         return getAccount(id);
     }
 
-    /** Đổi vai trò. Lên vai trò nội bộ mà chưa có mật khẩu, email thì cần đặt mật khẩu tạm và nhập email (BR.32). */
-    public User setRole(User admin, long id, String role, String tempPassword, Opt<String> emailInput) {
-        User user = getAccount(id);
-        if (user.getId().equals(admin.getId()) && !"ADMIN".equals(role)) {
+    /**
+     * Đổi vai trò giữa các vai trò nội bộ (hoặc giữ nguyên Người dùng). Người dùng đăng nhập bằng số điện thoại và mã OTP, nhân
+     * viên bằng email và mật khẩu: hai loại tài khoản tách riêng nên không đổi qua lại; cần thì tạo tài khoản mới.
+     */
+    public User setRole(User admin, long id, String role) {
+        if (admin.getId().equals(id) && !"ADMIN".equals(role)) {
             throw Errors.badRequest("Không tự hạ quyền tài khoản đang đăng nhập.");
         }
-        boolean internal = Constants.STAFF_ROLES.contains(role);
-        boolean needsPassword = internal && user.getPasswordHash() == null;
-        boolean needsEmail = internal && !has(user.getEmail());
-        String email = emailInput.get();
-        if (needsPassword && (tempPassword == null || tempPassword.length() < Rules.MIN_PASSWORD_LENGTH)) {
-            String message = "Tài khoản nội bộ cần mật khẩu tạm tối thiểu " + Rules.MIN_PASSWORD_LENGTH + " ký tự.";
-            throw Errors.badRequest(message,
-                    Map.of("fields", Map.of("tempPassword", "Cần mật khẩu tạm tối thiểu " + Rules.MIN_PASSWORD_LENGTH + " ký tự.")),
-                    "PASSWORD_REQUIRED");
-        }
-        if (needsEmail) {
-            if (!has(email)) throw emailRequired();
-            assertUnique(null, email, user.getId());
-        }
-        String hash = needsPassword ? auth.hashPassword(tempPassword) : null;
-        try {
-            return tx.execute(status -> {
-                User fresh = getAccount(id);
-                if (hash != null && fresh.getPasswordHash() == null) {
-                    fresh.setPasswordHash(hash);
-                    fresh.setMustChangePassword(true);
-                }
-                if (needsEmail && !has(fresh.getEmail())) fresh.setEmail(email);
-                fresh.setRole(role);
-                User saved = users.saveAndFlush(fresh);
-                // Tài khoản nội bộ không có hồ sơ khám; chuyển sang Người dùng thì phải có hồ sơ chính chủ như tài khoản mới
-                if ("USER".equals(role)) patients.ensureSelfProfile(saved);
-                return saved;
-            });
-        } catch (DataIntegrityViolationException e) {
-            throw clash(e, null, needsEmail ? email : null, id);
-        }
+        return tx.execute(status -> {
+            User user = getAccount(id);
+            if ("USER".equals(user.getRole()) != "USER".equals(role)) {
+                throw Errors.badRequest("Không đổi được giữa Người dùng và tài khoản nội bộ. Cô chú tạo tài khoản mới cho vai trò này.",
+                        null, "ROLE_CROSS");
+            }
+            user.setRole(role);
+            return users.saveAndFlush(user);
+        });
     }
 
     /** Cấp mật khẩu tạm khi không tự lấy lại được qua email. Tự đổi mật khẩu của mình thì ở trang Tài khoản. */

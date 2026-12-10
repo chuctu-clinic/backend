@@ -36,6 +36,21 @@ class ForgotPasswordTest extends IntegrationTest {
     }
 
     @Test
+    @DisplayName("[java] hai nhân viên dùng chung số: mã của người này không đặt lại mật khẩu người kia, không làm hết hạn mã của nhau")
+    void nhanVienChungSoKhongDungMaCuaNhau() {
+        // Số của nhân viên chỉ để liên lạc nên được trùng: cho tiếp tân dùng chung số với Admin
+        jdbc.update("UPDATE users SET phone = (SELECT p FROM (SELECT phone AS p FROM users WHERE email = 'admin@chuctu.vn') x) "
+                + "WHERE email = 'letan@chuctu.vn'");
+        String letanCode = str(send("letan@chuctu.vn").expectStatus(200).json(), "devCode");
+        verify("admin@chuctu.vn", letanCode).expectStatus(400);
+
+        String adminCode = str(send("admin@chuctu.vn").expectStatus(200).json(), "devCode");
+        skipResendWait();
+        send("letan@chuctu.vn").expectStatus(200);
+        verify("admin@chuctu.vn", adminCode).expectStatus(200);
+    }
+
+    @Test
     @DisplayName("nhận mã qua email, xác nhận mã rồi đặt mật khẩu mới")
     void nhanMaDatMatKhauMoi() {
         JsonNode sent = send("LeTan@ChucTu.vn").expectStatus(200).json();

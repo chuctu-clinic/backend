@@ -17,7 +17,7 @@ public final class AccountForms {
 
     /**
      * POST /accounts. email: absent hoặc present(null) đều là không có email. tempPassword null nếu không gửi. dob, gender,
-     * address chỉ có với vai trò Người dùng (bắt buộc như lúc đăng ký trên website), tài khoản nội bộ để null.
+     * address bắt buộc với mọi vai trò trừ Quản trị viên (như lúc đăng ký trên website); Quản trị viên để null.
      */
     public record CreateData(String fullName, String phone, Opt<String> email, String role, String tempPassword, LocalDate dob,
             String gender, String address) {}
@@ -26,8 +26,6 @@ public final class AccountForms {
     public record UpdateData(Opt<String> fullName, Opt<String> phone, Opt<String> email, Opt<String> address,
             String expectedUpdatedAt) {}
 
-    /** PUT /accounts/:id/role. */
-    public record RoleData(String role, String tempPassword, Opt<String> email) {}
 
     private static final String ROLE_MESSAGE = "Vui lòng chọn vai trò.";
     private static final String TEMP_PASSWORD_MESSAGE = "Mật khẩu tạm cần tối thiểu " + Rules.MIN_PASSWORD_LENGTH + " ký tự.";
@@ -43,7 +41,7 @@ public final class AccountForms {
         LocalDate dob = null;
         String gender = null;
         String address = null;
-        if ("USER".equals(role)) {
+        if (role != null && !"ADMIN".equals(role)) {
             dob = PatientForms.requiredDob(b, today);
             gender = PatientForms.requiredGender(b);
             address = PatientForms.requiredAddress(b);
@@ -62,12 +60,11 @@ public final class AccountForms {
         return new UpdateData(fullName, phone, email, address, expectedUpdatedAt);
     }
 
-    public static RoleData role(Body b) {
+    /** PUT /accounts/:id/role: chỉ đổi vai trò (tài khoản nội bộ luôn có sẵn mật khẩu và email). */
+    public static String role(Body b) {
         String role = b.requiredEnum("role", Constants.ROLES, ROLE_MESSAGE);
-        String tempPassword = optionalTempPassword(b);
-        Opt<String> email = email(b);
         b.check();
-        return new RoleData(role, tempPassword, email);
+        return role;
     }
 
     public static String resetPassword(Body b) {

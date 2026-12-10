@@ -112,7 +112,7 @@ class AuthStaleWriteTest extends IntegrationTest {
     @Test
     @DisplayName("[java] đăng nhập tiếp tân bằng mật khẩu không ghi đè thay đổi đồng thời của admin")
     void staffLoginKhongGhiDe() {
-        User staff = users.findByEmail("letan@chuctu.vn").orElseThrow();
+        User staff = users.findStaffByEmail("letan@chuctu.vn").orElseThrow();
         String hashBefore = staff.getPasswordHash();
         interceptLoads();
         adminLocksAndRenames(staff.getId());
@@ -125,7 +125,7 @@ class AuthStaleWriteTest extends IntegrationTest {
     @Test
     @DisplayName("[java] đổi mật khẩu không ghi đè thay đổi khác của admin, chỉ đổi mật khẩu khi mật khẩu cũ còn nguyên")
     void changePasswordKhongGhiDe() {
-        User staff = users.findByEmail("letan@chuctu.vn").orElseThrow();
+        User staff = users.findStaffByEmail("letan@chuctu.vn").orElseThrow();
         interceptLoads();
         // Admin đổi mọi thứ trừ mật khẩu
         admin.set(() -> jdbc.update("UPDATE users SET is_active = 0, full_name = 'Admin đã đổi tên', role = 'ADMIN', "
@@ -139,7 +139,7 @@ class AuthStaleWriteTest extends IntegrationTest {
     @Test
     @DisplayName("[java] đổi mật khẩu đúng lúc admin cấp mật khẩu tạm thì báo mật khẩu hiện tại chưa đúng, giữ mật khẩu tạm")
     void changePasswordGapMatKhauTam() {
-        User staff = users.findByEmail("letan@chuctu.vn").orElseThrow();
+        User staff = users.findStaffByEmail("letan@chuctu.vn").orElseThrow();
         interceptLoads();
         adminLocksAndRenames(staff.getId());
         assertThatThrownBy(() -> auth.changePassword(staff.getId(), "ChucTu@2026", "MatKhauMoi@2026"))
