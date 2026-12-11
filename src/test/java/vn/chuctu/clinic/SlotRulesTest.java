@@ -44,6 +44,18 @@ class SlotRulesTest extends IntegrationTest {
     }
 
     @Test
+    @DisplayName("từ 16:30 tiếp tân không đặt hộ được khung nào của hôm nay vì đã hết giờ nhận bệnh, ngày mai vẫn đặt được")
+    void tiepTanKhongDatHoSauGioDongCua() {
+        assertThat(issue(TODAY, "16:00", "COUNTER", at("16:29"))).isNull();
+        assertThat(issue(TODAY, "16:00", "COUNTER", at("16:30"))).isEqualTo("Đã hết giờ nhận bệnh hôm nay.");
+        assertThat(issue(TODAY, "16:00", "COUNTER", at("16:45"))).isEqualTo("Đã hết giờ nhận bệnh hôm nay.");
+        assertThat(issue(TODAY.plusDays(1), "16:00", "COUNTER", at("16:45"))).isNull();
+        var slot16 = slots.availability(TODAY, "COUNTER", at("16:45")).stream().filter(s -> "16:00".equals(s.get("start"))).findFirst().orElseThrow();
+        assertThat(slot16.get("available")).isEqualTo(false);
+        assertThat(slot16.get("reason")).isEqualTo("Hết giờ nhận bệnh");
+    }
+
+    @Test
     @DisplayName("người dùng đặt trước tối đa 30 ngày, tiếp tân tối đa 7 ngày")
     void toiDaSoNgayDatTruoc() {
         Instant now = at("10:00");

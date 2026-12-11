@@ -10,6 +10,7 @@ import java.util.List;
 import java.util.Map;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
+import vn.chuctu.clinic.common.Constants;
 import vn.chuctu.clinic.common.Rules;
 import vn.chuctu.clinic.common.VnTime;
 
@@ -23,6 +24,7 @@ public class SlotService {
 
     public static final String USER = "USER";
     public static final String COUNTER = "COUNTER";
+    static final String CLOSED_TODAY = "Đã hết giờ nhận bệnh hôm nay.";
 
     private final JdbcTemplate jdbc;
 
@@ -54,7 +56,8 @@ public class SlotService {
     /**
      * Lý do một khung giờ không chọn được, hoặc null nếu chọn được (slotTimeIssue của Node).
      * USER: hôm nay tới 30 ngày tới, khung chưa bắt đầu (BR.13, BR.14).
-     * COUNTER: hôm nay tới 7 ngày tới, khung chưa kết thúc (tiếp tân đặt hộ được khung đang diễn ra).
+     * COUNTER: hôm nay tới 7 ngày tới, khung chưa kết thúc (tiếp tân đặt hộ được khung đang diễn ra); hôm nay đã qua giờ
+     * đóng cửa thì không khung nào đặt được.
      */
     public String timeIssue(LocalDate date, String start, String mode, Instant now) {
         if (!Rules.SLOTS.contains(start)) return "Khung giờ không hợp lệ.";
@@ -67,6 +70,8 @@ public class SlotService {
         if (days == 0) {
             int nowMin = VnTime.minutesOfDay(now);
             int startMin = VnTime.hhmmToMinutes(start);
+            // Đặt hộ cho hôm nay sau giờ đóng cửa thì không check-in được nữa, phiếu chỉ chờ bị tự huỷ lúc 17:00
+            if (counter && nowMin >= VnTime.hhmmToMinutes(Constants.RECEIVING_HOURS.close())) return CLOSED_TODAY;
             if (counter ? startMin + Rules.SLOT_MINUTES <= nowMin : startMin <= nowMin) {
                 return counter ? "Khung giờ đã kết thúc." : "Khung giờ đã bắt đầu.";
             }
@@ -93,7 +98,8 @@ public class SlotService {
             slot.put("capacity", Rules.SLOT_CAPACITY);
             slot.put("remaining", Math.max(0, Rules.SLOT_CAPACITY - count));
             slot.put("available", issue == null && !full);
-            slot.put("reason", issue != null ? (issue.contains("bắt đầu") ? "Đã bắt đầu" : issue) : full ? "Đã đủ chỗ" : null);
+            slot.put("reason", issue != null ? (issue.contains("bắt đầu") ? "Đã bắt đầu" : CLOSED_TODAY.equals(issue) ? "Hết giờ nhận bệnh" : issue)
+                    : full ? "Đã đủ chỗ" : null);
             out.add(slot);
         }
         return out;
