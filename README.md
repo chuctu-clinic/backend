@@ -340,21 +340,22 @@ Mọi quy tắc đều được kiểm tra ở server. Giao diện ẩn hay hi�
 - Đã được tiếp nhận thì phải báo tiếp tân để huỷ.
 
 **Hàng đợi**
-- Nhận bệnh từ 8:00 đến 16:30. Phiếu không đến tự huỷ lúc 17:00.
-- Mỗi bác sĩ có hàng chờ khám riêng, số thứ tự đánh riêng trong hàng của từng bác sĩ (Lịch trong ngày và màn hình chờ hiện theo từng bác sĩ). Nhóm Ưu tiên (phiếu đặt trước, check-in trong khung giờ đã đặt, sớm tối đa 15 phút) đứng trước nhóm Thường, trong mỗi nhóm xếp theo giờ check-in. Khách tiếp nhận tại quầy luôn thuộc nhóm Thường.
+- Nhận bệnh (check-in, tiếp nhận tại quầy) từ 8:00 đến 16:30. Phiếu không đến tự huỷ lúc 17:00.
+- Sau 16:30 không nhận thêm người nhưng vẫn phục vụ người đã check-in đến hết. Từ 19:00, lượt đã check-in trong ngày mà chưa xong (bệnh nhân bỏ về) tự chuyển sang Đã huỷ với lý do "Chưa khám xong trong ngày" và rời hàng đợi; trang Khám bệnh nhắc bác sĩ viết kết luận trước giờ đó. Bản demo không chạy việc tự huỷ này.
+- Một hàng chờ khám chung cho mọi bác sĩ trực (thường 1–2 bác sĩ mỗi ngày), số thứ tự đánh chung, khớp giữa Lịch trong ngày, trang Hàng đợi và màn hình chờ. Nhóm Ưu tiên (phiếu đặt trước, check-in trong khung giờ đã đặt, sớm tối đa 15 phút) đứng trước nhóm Thường, trong mỗi nhóm xếp theo giờ check-in. Khách tiếp nhận tại quầy luôn thuộc nhóm Thường.
 - Phòng điều trị có 5 chỗ. Kỹ thuật viên mời người chờ điều trị vào chỗ trống; có thể bật tự động mời người kế tiếp.
 - Một lượt khám đi qua: Chờ khám → Đang khám → Chờ điều trị → Đang điều trị → Chờ kết luận → Đã hoàn thành.
 - Tiếp nhận tại quầy (bệnh nhân đang có mặt): server tự đặt phiếu hôm nay vào khung đang diễn ra, khung đó đầy thì khung còn chỗ gần nhất, rồi check-in ngay. Hết chỗ cả ngày hoặc ngoài giờ nhận bệnh thì không tạo phiếu.
 
 **Khám và chỉ định**
-- Khi check-in, tiếp tân phải chọn bác sĩ khám; khi chỉ định điều trị, bác sĩ phải chọn kỹ thuật viên. Chỉ bác sĩ, kỹ thuật viên được giao (hoặc Admin) thao tác lượt đó. Tiếp tân chuyển được bệnh nhân sang bác sĩ khác khi bệnh nhân còn chờ khám (đã vào khám thì không đổi được); trang Hàng đợi gắn nhãn bác sĩ không trực ca hiện tại. Bác sĩ chuyển được sang kỹ thuật viên khác khi bệnh nhân còn chờ chỗ điều trị (đã vào chỗ thì không chuyển được).
-- Lượt chờ khám chưa giao bác sĩ (tạo trước khi có tính năng giao người) không vào hàng của bác sĩ nào: tiếp tân giao cho một bác sĩ, hoặc Admin gọi khám. Ở các bước sau, lượt chưa giao bác sĩ hay kỹ thuật viên thì ai cũng thao tác được như trước.
+- Check-in không chọn bác sĩ: bác sĩ nào rảnh thì gọi người đầu hàng chung (hoặc gọi trước một người), và bác sĩ đã gọi là bác sĩ khám lượt đó. Hoàn tác gọi khám thì bệnh nhân về hàng chung, bỏ bác sĩ đã gọi.
+- Khi chỉ định điều trị, bác sĩ phải chọn kỹ thuật viên. Chỉ bác sĩ đã gọi, kỹ thuật viên được giao (hoặc Admin) thao tác lượt đó; lượt chưa có bác sĩ hay kỹ thuật viên thì ai cũng thao tác được. Bác sĩ chuyển được sang kỹ thuật viên khác khi bệnh nhân còn chờ chỗ điều trị (đã vào chỗ thì không chuyển được).
 - Khi chỉ định điều trị, bác sĩ phải nhập triệu chứng, mạch, huyết áp, chẩn đoán ban đầu, ghi chú cho kỹ thuật viên và chọn ít nhất một kỹ thuật. Tiền sử bệnh không bắt buộc.
 
 **Lịch trực**
 - Mỗi ngày hai ca theo giờ Việt Nam: Sáng 8:00–12:00, Chiều 12:00–16:30. Ô lịch là một ca của một ngày, gồm bác sĩ, kỹ thuật viên và tiếp tân đang hoạt động.
-- Khi check-in, ô chọn bác sĩ chỉ có các bác sĩ đang trực ca hiện tại; khi chỉ định điều trị, ô chọn kỹ thuật viên cũng vậy. Khi ca đã có lịch, server từ chối người không trực ca đó.
-- Ca hiện tại chưa xếp bác sĩ (hay kỹ thuật viên) nào, hoặc đang ngoài giờ trực, thì không lọc: hiện tất cả kèm dòng cảnh báo.
+- Khi chỉ định điều trị, ô chọn kỹ thuật viên chỉ có các kỹ thuật viên đang trực ca hiện tại. Khi ca đã có lịch, server từ chối người không trực ca đó.
+- Ca hiện tại chưa xếp kỹ thuật viên nào, hoặc đang ngoài giờ trực, thì không lọc: hiện tất cả kèm dòng cảnh báo.
 - Tiếp tân chỉ sửa được lịch của hôm nay; Admin sửa được mọi ngày từ hôm nay trở đi. Ngày đã qua bị khoá với mọi người.
 - Admin chép được lịch tuần trước sang tuần đang xem: chỉ điền các ô còn trống, bỏ ngày đã qua và người đã bị khoá.
 - Đổi lịch trực không ảnh hưởng bệnh nhân đã được giao cho bác sĩ hay kỹ thuật viên.

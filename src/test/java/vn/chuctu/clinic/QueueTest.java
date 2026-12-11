@@ -181,6 +181,45 @@ class QueueTest extends IntegrationTest {
         assertThat(apptStatus(tomorrow)).isEqualTo("BOOKED");
     }
 
+    @Test
+    @DisplayName("từ 19:00 lượt đã check-in mà chưa xong chuyển sang Đã huỷ và rời hàng đợi; lượt dở ngày trước huỷ bù ngay")
+    void tuHuyLuotChuaXongLuc19() {
+        var staff = client().staff();
+        var doctor = loginAs(users.findById(doctorId()).orElseThrow());
+        long waiting = todayAppointment("Đang Chờ");
+        long examining = todayAppointment("Đang Khám");
+        long done = todayAppointment("Đã Xong");
+        long booked = todayAppointment("Chưa Đến");
+        checkIn(staff, waiting).expectStatus(200);
+        checkIn(staff, examining).expectStatus(200);
+        checkIn(staff, done).expectStatus(200);
+        callIn(doctor, examining);
+        jdbc.update("UPDATE appointments SET status = 'COMPLETED' WHERE id = ?", done);
+        jdbc.update("UPDATE checkins SET status = 'COMPLETED' WHERE appointment_id = ?", done);
+
+        // Sau 16:30 vẫn phục vụ người đã check-in: trước 19:00 chưa huỷ
+        assertThat(appointments.autoCancelUnfinished(at("18:59"))).isZero();
+        assertThat(appointments.autoCancelUnfinished(at("19:00"))).isEqualTo(2);
+        for (long id : List.of(waiting, examining)) {
+            var row = jdbc.queryForMap("SELECT status, cancel_reason, cancelled_by FROM appointments WHERE id = ?", id);
+            assertThat(row.get("status")).isEqualTo("CANCELLED");
+            assertThat(row.get("cancel_reason")).isEqualTo(AppointmentService.UNFINISHED_REASON);
+            assertThat(row.get("cancelled_by")).isNull();
+            assertThat(jdbc.queryForObject("SELECT status FROM checkins WHERE appointment_id = ?", String.class, id)).isEqualTo("REVERTED");
+        }
+        assertThat(apptStatus(done)).isEqualTo("COMPLETED");
+        assertThat(apptStatus(booked)).isEqualTo("BOOKED");
+        assertThat(AppointmentService.UNFINISHED_REASON).isEqualTo("Chưa khám xong trong ngày (hệ thống tự huỷ lúc 19:00)");
+
+        // Lượt dở của ngày trước (server tắt lúc 19:00) được huỷ bù cả buổi sáng
+        long yesterday = todayAppointment("Hôm Qua");
+        checkIn(staff, yesterday).expectStatus(200);
+        jdbc.update("UPDATE appointments SET slot_date = ? WHERE id = ?", todayVn().minusDays(1), yesterday);
+        jdbc.update("UPDATE checkins SET visit_date = ? WHERE appointment_id = ?", todayVn().minusDays(1), yesterday);
+        assertThat(appointments.autoCancelUnfinished(at("09:00"))).isEqualTo(1);
+        assertThat(apptStatus(yesterday)).isEqualTo("CANCELLED");
+    }
+
     // ---------- Nhóm ưu tiên (BR.28) ----------
 
     private static String group(String source, String createdAt, String checkIn) {
@@ -628,7 +667,7 @@ class QueueTest extends IntegrationTest {
         long patientId = Long.parseLong(staff.post("/api/staff/patients", body("fullName", "Khách tại quầy", "dob", "1960-01-01", "gender", "NU", "address", "Hà Nội", "phone", "0915555001"))
                 .expectStatus(201).json().get("patient").get("id").stringValue());
         var created = staff.post("/api/staff/appointments", body("patientId", String.valueOf(patientId), "serviceType", "CHAM_CUU",
-                "slotDate", todayVn().toString(), "slotStart", "11:00", "checkInNow", true, "doctorId", String.valueOf(doctorId()))).expectStatus(201).json();
+                "slotDate", todayVn().toString(), "slotStart", "11:00", "checkInNow", true)).expectStatus(201).json();
         assertThat(created.get("appointment").get("status").stringValue()).isEqualTo("CHECKED_IN");
         assertThat(queueState(staff).get("waitingCount").intValue()).isEqualTo(1);
 
@@ -637,7 +676,7 @@ class QueueTest extends IntegrationTest {
         businessClock.set(at("16:45"));
         int before = jdbc.queryForObject("SELECT COUNT(*) FROM appointments", Integer.class);
         var closed = staff.post("/api/staff/appointments", body("patientId", String.valueOf(other), "serviceType", "CHAM_CUU",
-                "slotDate", todayVn().toString(), "slotStart", "15:00", "checkInNow", true, "doctorId", String.valueOf(doctorId()))).expectStatus(409).json();
+                "slotDate", todayVn().toString(), "slotStart", "15:00", "checkInNow", true)).expectStatus(409).json();
         assertThat(closed.get("error").get("code").stringValue()).isEqualTo("CLOSED");
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM appointments", Integer.class)).isEqualTo(before);
     }

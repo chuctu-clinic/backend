@@ -45,6 +45,8 @@ import vn.chuctu.clinic.record.MedicalRecordRepository;
 public class AppointmentService {
 
     public static final List<String> COUNTER_CANCEL_REASONS = List.of("Bệnh nhân xin huỷ", "Không đến được", "Đặt nhầm", "Khác");
+    public static final String UNFINISHED_REASON =
+            "Chưa khám xong trong ngày (hệ thống tự huỷ lúc " + Constants.UNFINISHED_CANCEL.replaceFirst("^0", "") + ")";
     public static final String NO_SHOW_REASON =
             "Không đến khám (hệ thống tự huỷ lúc " + Constants.RECEIVING_HOURS.noShowCancel().replaceFirst("^0", "") + ")";
 
@@ -255,6 +257,30 @@ public class AppointmentService {
                 int n = jdbc.update("UPDATE appointments SET status = 'CANCELLED', cancel_reason = ?, cancelled_by = NULL, cancelled_at = ?, "
                         + "updated_at = ? WHERE id = ? AND status = 'BOOKED'", NO_SHOW_REASON, Tx.utc(now), Tx.utc(clock.instant()), id);
                 if (n == 1) slots.release(date, start);
+                return n == 1;
+            });
+            if (changed) cancelled++;
+        }
+        return cancelled;
+    }
+
+    /**
+     * Tự huỷ lượt đã check-in mà chưa xong: từ 19:00 lượt hôm nay còn dở (chờ khám, đang khám, chờ hoặc đang điều trị, chờ kết
+     * luận) chuyển sang Đã huỷ và rời hàng đợi, nhả chỗ điều trị; lượt dở của các ngày trước (bị bỏ sót khi server tắt) huỷ bù
+     * ngay. Trả về số phiếu đã huỷ.
+     */
+    public int autoCancelUnfinished(Instant now) {
+        LocalDate today = VnTime.today(now);
+        boolean pastCutoff = VnTime.minutesOfDay(now) >= VnTime.hhmmToMinutes(Constants.UNFINISHED_CANCEL);
+        List<Long> due = jdbc.queryForList("SELECT id FROM appointments WHERE status IN ('CHECKED_IN', 'IN_PROGRESS') AND slot_date "
+                + (pastCutoff ? "<=" : "<") + " ?", Long.class, today);
+        int cancelled = 0;
+        for (long id : due) {
+            boolean changed = tx.run(() -> {
+                int n = jdbc.update("UPDATE appointments SET status = 'CANCELLED', cancel_reason = ?, cancelled_by = NULL, cancelled_at = ?, "
+                        + "updated_at = ? WHERE id = ? AND status IN ('CHECKED_IN', 'IN_PROGRESS')", UNFINISHED_REASON, Tx.utc(now),
+                        Tx.utc(clock.instant()), id);
+                if (n == 1) queue.leaveQueue(id);
                 return n == 1;
             });
             if (changed) cancelled++;

@@ -58,6 +58,12 @@ public final class Constants {
     /** Giờ nhận bệnh (giờ Việt Nam), tất cả các ngày. Từ noShowCancel, phiếu trong ngày còn Chưa đến tự chuyển sang Đã huỷ. */
     public static final ReceivingHours RECEIVING_HOURS = new ReceivingHours("08:00", "16:30", "8:00 – 16:30", "17:00");
 
+    /**
+     * Sau giờ nhận bệnh phòng khám vẫn phục vụ người đã check-in đến hết. Từ giờ này (giờ Việt Nam), lượt đã check-in trong ngày
+     * mà chưa xong (bệnh nhân bỏ về) tự chuyển sang Đã huỷ.
+     */
+    public static final String UNFINISHED_CANCEL = "19:00";
+
     public static final Map<String, String> STATUS_LABELS = ordered(
             "BOOKED", "Chưa đến",
             "CHECKED_IN", "Đã check-in",
