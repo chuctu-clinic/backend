@@ -60,8 +60,8 @@ class QueueListFixesTest extends IntegrationTest {
     }
 
     @Test
-    @DisplayName("số thứ tự hàng chờ đánh riêng theo từng bác sĩ, kèm tên bác sĩ được giao")
-    void soThuTuTheoTungBacSi() {
+    @DisplayName("số thứ tự hàng chờ khám đánh chung, chưa ai gọi thì chưa có bác sĩ; bác sĩ gọi thì ghi tên bác sĩ đó")
+    void soThuTuHangChung() {
         var staff = client().staff();
         var other = createUser("DOCTOR");
         jdbc.update("UPDATE users SET full_name = 'Trần Văn Bình' WHERE id = ?", other.getId());
@@ -69,17 +69,22 @@ class QueueListFixesTest extends IntegrationTest {
         long b1 = todayAppointment("Người B Một");
         long a2 = todayAppointment("Người A Hai");
         checkIn(staff, a1).expectStatus(200);
-        checkIn(staff, b1, other.getId()).expectStatus(200);
+        checkIn(staff, b1).expectStatus(200);
         checkIn(staff, a2).expectStatus(200);
 
         JsonNode items = staff.get("/api/staff/appointments").expectStatus(200).json().get("items");
         java.util.Map<String, JsonNode> byId = new java.util.HashMap<>();
         for (JsonNode item : items) byId.put(item.get("id").stringValue(), item.get("checkin"));
         assertThat(byId.get(String.valueOf(a1)).get("queueNo").intValue()).isEqualTo(1);
-        assertThat(byId.get(String.valueOf(a2)).get("queueNo").intValue()).isEqualTo(2);
+        assertThat(byId.get(String.valueOf(b1)).get("queueNo").intValue()).isEqualTo(2);
+        assertThat(byId.get(String.valueOf(a2)).get("queueNo").intValue()).isEqualTo(3);
+        assertThat(byId.get(String.valueOf(a1)).get("doctorId").isNull()).isTrue();
+
+        callIn(loginAs(other), a1);
+        items = staff.get("/api/staff/appointments").expectStatus(200).json().get("items");
+        for (JsonNode item : items) byId.put(item.get("id").stringValue(), item.get("checkin"));
+        assertThat(byId.get(String.valueOf(a1)).get("doctorName").stringValue()).isEqualTo("Trần Văn Bình");
         assertThat(byId.get(String.valueOf(b1)).get("queueNo").intValue()).isEqualTo(1);
-        assertThat(byId.get(String.valueOf(b1)).get("doctorName").stringValue()).isEqualTo("Trần Văn Bình");
-        assertThat(byId.get(String.valueOf(a1)).get("doctorId").stringValue()).isEqualTo(String.valueOf(doctorId()));
     }
 
     @Test

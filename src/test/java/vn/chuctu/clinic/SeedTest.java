@@ -162,8 +162,9 @@ class SeedTest extends IntegrationTest {
                 + "AND (medical_history IS NULL OR medical_history = '')", Long.class)).isZero();
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM checkins WHERE status = 'WAITING_CONCLUSION' AND (treated_at IS NULL "
                 + "OR seat_no IS NOT NULL)", Long.class)).isZero();
-        // Lễ tân giao bác sĩ lúc check-in: người đang chờ hoặc đang khám đều có bác sĩ
-        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM checkins WHERE status IN ('WAITING', 'EXAMINING') AND (doctor_id IS NULL "
+        // Hàng chờ khám chung: người đang chờ chưa có bác sĩ, người đang khám có bác sĩ đã gọi
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM checkins WHERE status = 'WAITING' AND doctor_id IS NOT NULL", Long.class)).isZero();
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM checkins WHERE status = 'EXAMINING' AND (doctor_id IS NULL "
                 + "OR doctor_id NOT IN " + doctors + ")", Long.class)).isZero();
         // Mỗi bước của lượt khám hôm nay đều có người; mỗi bác sĩ đang khám nhiều nhất một người
         for (String stage : List.of("WAITING", "EXAMINING", "WAITING_TREATMENT", "IN_ROOM", "WAITING_CONCLUSION", "COMPLETED")) {

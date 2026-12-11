@@ -59,7 +59,7 @@ class WalkInTest extends IntegrationTest {
     }
 
     private JsonNode walkIn(String patientId) {
-        return staff.post(URL, body("patientId", patientId, "serviceType", "CHUA_RO", "doctorId", String.valueOf(doctorId()))).expectStatus(201).json().get("appointment");
+        return staff.post(URL, body("patientId", patientId, "serviceType", "CHUA_RO")).expectStatus(201).json().get("appointment");
     }
 
     @Test
@@ -102,7 +102,7 @@ class WalkInTest extends IntegrationTest {
         fillSlot("16:00");
         String patientId = newPatient();
         int before = appointmentCount();
-        JsonNode error = staff.post(URL, body("patientId", patientId, "serviceType", "CHUA_RO", "doctorId", String.valueOf(doctorId()))).expectStatus(409).json().get("error");
+        JsonNode error = staff.post(URL, body("patientId", patientId, "serviceType", "CHUA_RO")).expectStatus(409).json().get("error");
         assertThat(error.get("code").stringValue()).isEqualTo("NO_SLOT_TODAY");
         assertThat(error.get("message").stringValue()).isEqualTo("Hôm nay đã hết chỗ khám. Cô chú hẹn bệnh nhân ngày khác.");
         assertThat(appointmentCount()).isEqualTo(before);
@@ -114,7 +114,7 @@ class WalkInTest extends IntegrationTest {
         now("16:45");
         String patientId = newPatient();
         int before = appointmentCount();
-        JsonNode error = staff.post(URL, body("patientId", patientId, "serviceType", "CHUA_RO", "doctorId", String.valueOf(doctorId()))).expectStatus(409).json().get("error");
+        JsonNode error = staff.post(URL, body("patientId", patientId, "serviceType", "CHUA_RO")).expectStatus(409).json().get("error");
         assertThat(error.get("code").stringValue()).isEqualTo("CLOSED");
         assertThat(appointmentCount()).isEqualTo(before);
     }
@@ -125,7 +125,7 @@ class WalkInTest extends IntegrationTest {
         now("10:20");
         String patientId = newPatient();
         walkIn(patientId);
-        JsonNode error = staff.post(URL, body("patientId", patientId, "serviceType", "CHUA_RO", "doctorId", String.valueOf(doctorId()))).expectStatus(409).json().get("error");
+        JsonNode error = staff.post(URL, body("patientId", patientId, "serviceType", "CHUA_RO")).expectStatus(409).json().get("error");
         assertThat(error.get("code").stringValue()).isEqualTo("ALREADY_BOOKED");
         // Câu hướng dẫn cho tiếp tân, không phải câu "xem lại mục Phiếu khám bệnh" của trang bệnh nhân
         assertThat(error.get("message").stringValue())
@@ -140,7 +140,7 @@ class WalkInTest extends IntegrationTest {
         now("10:20");
         String patientId = newPatient();
         clinicStaff().post("/api/admin/patients/" + patientId + "/lock", body()).expectStatus(200);
-        staff.post(URL, body("patientId", patientId, "serviceType", "CHUA_RO", "doctorId", String.valueOf(doctorId()))).expectStatus(403);
+        staff.post(URL, body("patientId", patientId, "serviceType", "CHUA_RO")).expectStatus(403);
         assertThat(appointmentCount()).isZero();
     }
 
@@ -158,6 +158,6 @@ class WalkInTest extends IntegrationTest {
     void nguoiDungKhongDuocGoi() {
         now("10:20");
         String patientId = newPatient();
-        loginAs(createUser("USER")).post(URL, body("patientId", patientId, "serviceType", "CHUA_RO", "doctorId", String.valueOf(doctorId()))).expectStatus(403);
+        loginAs(createUser("USER")).post(URL, body("patientId", patientId, "serviceType", "CHUA_RO")).expectStatus(403);
     }
 }

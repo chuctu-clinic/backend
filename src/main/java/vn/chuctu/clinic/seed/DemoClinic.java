@@ -455,9 +455,10 @@ public class DemoClinic {
     }
 
     /**
-     * Lịch trực mẫu: điền mọi ô của tuần trước và tuần này (tuần sau để trống). Mỗi ô có 1 tiếp tân, 1-2 bác sĩ, 1-2 kỹ thuật
-     * viên, xoay vòng theo thứ tự tài khoản. Ô của ca hiện tại luôn thiếu ít nhất một bác sĩ và một kỹ thuật viên (khi có từ 2
-     * người mỗi vai trò) để thử được việc lọc theo ca trực.
+     * Lịch trực mẫu giống thực tế: điền mọi ô của tuần trước và tuần này (tuần sau để trống). Mỗi ô có 1 tiếp tân, 1-2 bác sĩ
+     * (thường 1), 3-5 kỹ thuật viên, xoay vòng theo thứ tự tài khoản. Ô của ca hiện tại luôn thiếu ít nhất một kỹ thuật viên
+     * (khi có từ 2 người) để thử được việc lọc theo ca trực. Các lượt khám hôm nay chỉ dùng bác sĩ, kỹ thuật viên của ca làm
+     * việc hôm nay (ca hiện tại; trước giờ làm là ca sáng, sau giờ làm là ca chiều).
      */
     private void dutyRoster(LocalDate today, Instant now, User receptionist) {
         List<User> staff = users.findAll().stream().filter(User::isActive).sorted(java.util.Comparator.comparing(User::getId)).toList();
@@ -466,25 +467,43 @@ public class DemoClinic {
         List<User> receptionists = staff.stream().filter(u -> "RECEPTIONIST".equals(u.getRole())).toList();
         if (receptionists.isEmpty() && receptionist != null) receptionists = List.of(receptionist);
         Shift current = Shift.at(now).orElse(null);
+        Shift working = current != null ? current : VnTime.minutesOfDay(now) < 12 * 60 ? Shift.MORNING : Shift.AFTERNOON;
+        List<User> todayDoctors = List.of();
+        List<User> todayTechnicians = List.of();
         LocalDate monday = Shift.weekStart(today).minusDays(7);
         int k = 0;
         for (int d = 0; d < 14; d++) {
             LocalDate day = monday.plusDays(d);
             for (Shift shift : Shift.values()) {
                 boolean isCurrent = day.equals(today) && shift == current;
-                dutyCell(day, shift, rotate(doctors, k, isCurrent));
-                dutyCell(day, shift, rotate(technicians, k + 1, isCurrent));
+                List<User> cellDoctors = rotate(doctors, k, k % 3 == 0 ? 2 : 1, false);
+                List<User> cellTechnicians = rotate(technicians, k + 1, 3 + k % 3, isCurrent);
+                dutyCell(day, shift, cellDoctors);
+                dutyCell(day, shift, cellTechnicians);
+                if (day.equals(today) && shift == working) {
+                    todayDoctors = cellDoctors;
+                    todayTechnicians = cellTechnicians;
+                }
                 if (!receptionists.isEmpty()) dutyCell(day, shift, List.of(receptionists.get(k % receptionists.size())));
                 k++;
             }
         }
+        // Lượt khám hôm nay xoay vòng trong người trực ca làm việc hôm nay
+        if (!todayDoctors.isEmpty()) {
+            this.doctors.clear();
+            this.doctors.addAll(todayDoctors);
+        }
+        if (!todayTechnicians.isEmpty()) {
+            this.technicians.clear();
+            this.technicians.addAll(todayTechnicians);
+        }
     }
 
-    /** 1 hoặc 2 người liên tiếp trong danh sách vòng tròn; ô ca hiện tại không lấy hết khi danh sách có từ 2 người. */
-    private static List<User> rotate(List<User> all, int k, boolean isCurrent) {
+    /** {@code want} người liên tiếp trong danh sách vòng tròn; ô ca hiện tại ({@code keepOneOut}) không lấy hết khi có từ 2 người. */
+    private static List<User> rotate(List<User> all, int k, int want, boolean keepOneOut) {
         if (all.isEmpty()) return List.of();
-        int n = Math.min(1 + k % 2, all.size());
-        if (isCurrent && all.size() >= 2) n = Math.min(n, all.size() - 1);
+        int n = Math.min(want, all.size());
+        if (keepOneOut && all.size() >= 2) n = Math.min(n, all.size() - 1);
         List<User> out = new ArrayList<>();
         for (int i = 0; i < n; i++) out.add(all.get((k + i) % all.size()));
         return out;
@@ -698,10 +717,8 @@ public class DemoClinic {
             Appt appt = todayAppt(priority ? who : new Who(who.patient(), null), receptionist, today, start, "CHECKED_IN",
                     pick(SERVICES), null);
             long ago = priority ? 30 - i * 8L : 40 - (i - 3) * 9L;
-            long waitingId = makeCheckin(appt, today, now.minusMillis(ago * MIN), priority ? "PRIORITY" : "NORMAL", "WAITING", null, null, null);
-            // Lễ tân giao bác sĩ lúc check-in
-            User doctor = nextDoctor();
-            if (doctor != null) jdbc.update("UPDATE checkins SET doctor_id = ? WHERE id = ?", doctor.getId(), waitingId);
+            // Hàng chờ khám chung: chưa có bác sĩ, bác sĩ nào gọi thì người đó khám
+            makeCheckin(appt, today, now.minusMillis(ago * MIN), priority ? "PRIORITY" : "NORMAL", "WAITING", null, null, null);
         }
 
         // Chưa tới: các khung sau trong ngày, và hai người đặt khung trước nhưng chưa đến
@@ -786,9 +803,7 @@ public class DemoClinic {
         // Hôm nay: đã đến và được tiếp nhận, đang chờ khám (nhóm ưu tiên)
         Appt todayAppt = makeAppt(self, user, user, today, freeSlot(today, List.of(cur)), "CHAM_CUU", "ONLINE", "CHECKED_IN",
                 now.minus(3, ChronoUnit.DAYS), null);
-        long checkinId = makeCheckin(todayAppt, today, now.minusMillis(12 * MIN), "PRIORITY", "WAITING", null, null, null);
-        User doctor = nextDoctor();
-        if (doctor != null) jdbc.update("UPDATE checkins SET doctor_id = ? WHERE id = ?", doctor.getId(), checkinId);
+        makeCheckin(todayAppt, today, now.minusMillis(12 * MIN), "PRIORITY", "WAITING", null, null, null);
         // Phiếu tái khám đã đặt
         makeAppt(self, user, user, followUp, freeSlot(followUp, List.of("10:00")), "CHAM_CUU", "ONLINE", "BOOKED",
                 now.minus(1, ChronoUnit.DAYS), null);

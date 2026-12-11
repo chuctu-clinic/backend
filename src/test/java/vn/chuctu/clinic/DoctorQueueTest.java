@@ -4,14 +4,19 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static vn.chuctu.clinic.TestClient.body;
 
 import java.time.Instant;
+import java.util.List;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import vn.chuctu.clinic.account.User;
 import vn.chuctu.clinic.common.VnTime;
+import vn.chuctu.clinic.queue.QueueService;
 
-/** Mỗi bác sĩ một hàng chờ khám: chỉ gọi được bệnh nhân lễ tân giao cho mình; lễ tân chuyển bác sĩ khi bệnh nhân còn chờ. */
+/** Một hàng chờ khám chung: lễ tân check-in không chọn bác sĩ, bác sĩ nào gọi thì người đó khám. */
 class DoctorQueueTest extends IntegrationTest {
+
+    @org.springframework.beans.factory.annotation.Autowired
+    QueueService queue;
 
     private TestClient reception;
     private TestClient doctorA;
@@ -26,7 +31,6 @@ class DoctorQueueTest extends IntegrationTest {
         reception = client().staff();
         doctorA = loginAs(users.findById(doctorId()).orElseThrow());
         User b = createUser("DOCTOR");
-        jdbc.update("UPDATE users SET full_name = 'Trần Văn Bình' WHERE id = ?", b.getId());
         doctorBId = b.getId();
         doctorB = loginAs(users.findById(doctorBId).orElseThrow());
     }
@@ -47,119 +51,91 @@ class DoctorQueueTest extends IntegrationTest {
         return doctor.post("/api/staff/exam/call-next", body()).expectStatus(200).json().get("calledId").stringValue();
     }
 
-    private TestClient.Result transfer(TestClient staff, long appt, long toDoctor) {
-        return staff.post("/api/staff/checkins/" + checkinId(appt) + "/doctor", body("doctorId", String.valueOf(toDoctor)));
-    }
-
     @Test
-    @DisplayName("bác sĩ gọi tiếp chỉ lấy bệnh nhân được giao cho mình")
-    void goiTiepChiLayNguoiCuaMinh() {
-        long p1 = todayAppointmentInDb("Người của bác sĩ Bình");
-        long p2 = todayAppointmentInDb("Người của bác sĩ A");
-        checkIn(reception, p1, doctorBId).expectStatus(200);
-        checkIn(reception, p2).expectStatus(200);
-        assertThat(calledId(doctorA)).isEqualTo(String.valueOf(checkinId(p2)));
-        assertThat(statusOf(p1)).isEqualTo("WAITING");
-    }
-
-    @Test
-    @DisplayName("hàng của mình không còn ai thì báo hàng chờ trống dù bác sĩ khác còn người chờ")
-    void hangCuaMinhRongThiQueueEmpty() {
-        long p1 = todayAppointmentInDb("Người của bác sĩ Bình");
-        checkIn(reception, p1, doctorBId).expectStatus(200);
-        var res = doctorA.post("/api/staff/exam/call-next", body()).expectStatus(409);
-        assertThat(res.json().get("error").get("code").stringValue()).isEqualTo("QUEUE_EMPTY");
-    }
-
-    @Test
-    @DisplayName("bác sĩ không gọi được bệnh nhân của bác sĩ khác")
-    void khongGoiDuocNguoiCuaBacSiKhac() {
-        long p1 = todayAppointmentInDb("Người của bác sĩ Bình");
-        checkIn(reception, p1, doctorBId).expectStatus(200);
-        var res = doctorA.post("/api/staff/exam/" + checkinId(p1) + "/call", body()).expectStatus(403);
-        assertThat(res.json().get("error").get("message").stringValue()).isEqualTo("Bệnh nhân này do bác sĩ Trần Văn Bình khám.");
-        assertThat(statusOf(p1)).isEqualTo("WAITING");
-    }
-
-    @Test
-    @DisplayName("quản trị viên gọi khám thay, bác sĩ được giao vẫn giữ nguyên và làm tiếp được")
-    void adminGoiThayGiuBacSi() {
+    @DisplayName("check-in không ghi bác sĩ, bệnh nhân vào hàng chờ khám chung")
+    void checkInChuaCoBacSi() {
         long p = todayAppointmentInDb("Bệnh nhân A");
         checkIn(reception, p).expectStatus(200);
-        clinicStaff().post("/api/staff/exam/" + checkinId(p) + "/call", body()).expectStatus(200);
-        assertThat(doctorOf(p)).isEqualTo(doctorId());
+        assertThat(statusOf(p)).isEqualTo("WAITING");
+        assertThat(doctorOf(p)).isNull();
+    }
+
+    @Test
+    @DisplayName("hai bác sĩ lần lượt gọi tiếp: mỗi người nhận người đầu hàng chung, bác sĩ gọi thành bác sĩ khám")
+    void haiBacSiGoiHangChung() {
+        long p1 = todayAppointmentInDb("Người thứ nhất");
+        long p2 = todayAppointmentInDb("Người thứ hai");
+        checkIn(reception, p1).expectStatus(200);
+        checkIn(reception, p2).expectStatus(200);
+        assertThat(calledId(doctorB)).isEqualTo(String.valueOf(checkinId(p1)));
+        assertThat(calledId(doctorA)).isEqualTo(String.valueOf(checkinId(p2)));
+        assertThat(doctorOf(p1)).isEqualTo(doctorBId);
+        assertThat(doctorOf(p2)).isEqualTo(doctorId());
+        doctorA.post("/api/staff/exam/call-next", body()).expectStatus(409);
+    }
+
+    @Test
+    @DisplayName("bác sĩ gọi đúng một người bất kỳ trong hàng chung")
+    void goiMotNguoiBatKy() {
+        long p1 = todayAppointmentInDb("Người thứ nhất");
+        long p2 = todayAppointmentInDb("Người thứ hai");
+        checkIn(reception, p1).expectStatus(200);
+        checkIn(reception, p2).expectStatus(200);
+        callIn(doctorB, p2);
+        assertThat(doctorOf(p2)).isEqualTo(doctorBId);
+        assertThat(statusOf(p1)).isEqualTo("WAITING");
+    }
+
+    @Test
+    @DisplayName("bác sĩ đã gọi mới khám tiếp được; bác sĩ khác không chỉ định thay")
+    void bacSiKhacKhongLamThay() {
+        long p = todayAppointmentInDb("Bệnh nhân A");
+        checkIn(reception, p).expectStatus(200);
+        callIn(doctorA, p);
+        doctorB.post("/api/staff/exam/" + checkinId(p) + "/undo-call", body()).expectStatus(403);
         orderTreatment(doctorA, p);
     }
 
     @Test
-    @DisplayName("hoàn tác gọi khám: bệnh nhân về hàng chờ của đúng bác sĩ được giao")
-    void hoanTacGoiGiuBacSi() {
+    @DisplayName("hoàn tác gọi khám: bệnh nhân về hàng chung, bỏ bác sĩ đã gọi, bác sĩ khác gọi lại được")
+    void hoanTacVeHangChung() {
         long p = todayAppointmentInDb("Bệnh nhân A");
         checkIn(reception, p).expectStatus(200);
         callIn(doctorA, p);
         doctorA.post("/api/staff/exam/" + checkinId(p) + "/undo-call", body()).expectStatus(200);
         assertThat(statusOf(p)).isEqualTo("WAITING");
-        assertThat(doctorOf(p)).isEqualTo(doctorId());
-        assertThat(calledId(doctorA)).isEqualTo(String.valueOf(checkinId(p)));
+        assertThat(doctorOf(p)).isNull();
+        assertThat(calledId(doctorB)).isEqualTo(String.valueOf(checkinId(p)));
     }
 
     @Test
-    @DisplayName("lượt cũ chưa có bác sĩ không vào hàng của bác sĩ nào; quản trị viên gọi thì nhận luôn")
-    void dongCuChuaCoBacSi() {
-        long p = todayAppointmentInDb("Bệnh nhân cũ");
-        checkIn(reception, p).expectStatus(200);
-        jdbc.update("UPDATE checkins SET doctor_id = NULL WHERE appointment_id = ?", p);
-        doctorA.post("/api/staff/exam/call-next", body()).expectStatus(409);
-        clinicStaff().post("/api/staff/exam/" + checkinId(p) + "/call", body()).expectStatus(200);
-        Long adminId = jdbc.queryForObject("SELECT id FROM users WHERE role = 'ADMIN' LIMIT 1", Long.class);
-        assertThat(doctorOf(p)).isEqualTo(adminId);
-    }
-
-    @Test
-    @DisplayName("lễ tân chuyển bệnh nhân sang bác sĩ khác, vị trí trong hàng theo giờ check-in giữ nguyên")
-    void chuyenBacSi() {
-        long p1 = todayAppointmentInDb("Người của bác sĩ Bình");
-        long p2 = todayAppointmentInDb("Người chuyển sang");
-        checkIn(reception, p1, doctorBId).expectStatus(200);
-        checkIn(reception, p2).expectStatus(200);
-        // p2 check-in sớm hơn p1 thì sau khi chuyển vẫn đứng trước p1 trong hàng của bác sĩ Bình
-        jdbc.update("UPDATE checkins SET check_in_time = TIMESTAMPADD(MINUTE, -5, check_in_time) WHERE appointment_id = ?", p2);
-        transfer(reception, p2, doctorBId).expectStatus(200);
-        assertThat(doctorOf(p2)).isEqualTo(doctorBId);
-        assertThat(calledId(doctorB)).isEqualTo(String.valueOf(checkinId(p2)));
-        assertThat(calledId(doctorB)).isEqualTo(String.valueOf(checkinId(p1)));
-    }
-
-    @Test
-    @DisplayName("bệnh nhân đã được gọi vào khám thì không chuyển bác sĩ được")
-    void chuyenKhiDaGoi() {
-        long p = todayAppointmentInDb("Bệnh nhân A");
-        checkIn(reception, p).expectStatus(200);
-        callIn(doctorA, p);
-        var res = transfer(reception, p, doctorBId).expectStatus(409);
-        assertThat(res.json().get("error").get("code").stringValue()).isEqualTo("NOT_WAITING");
-        assertThat(res.json().get("error").get("message").stringValue()).isEqualTo("Bệnh nhân đã được gọi vào khám nên không chuyển bác sĩ được.");
-        assertThat(doctorOf(p)).isEqualTo(doctorId());
-    }
-
-    @Test
-    @DisplayName("bác sĩ không tự chuyển bệnh nhân sang bác sĩ khác")
-    void bacSiKhongChuyenDuoc() {
-        long p = todayAppointmentInDb("Bệnh nhân A");
-        checkIn(reception, p).expectStatus(200);
-        transfer(doctorA, p, doctorBId).expectStatus(403);
-        assertThat(doctorOf(p)).isEqualTo(doctorId());
-    }
-
-    @Test
-    @DisplayName("bác sĩ được giao bị khoá: lễ tân chuyển được sang bác sĩ khác, không chuyển về người bị khoá")
-    void chuyenKhoiBacSiBiKhoa() {
-        long p = todayAppointmentInDb("Bệnh nhân A");
-        checkIn(reception, p).expectStatus(200);
-        jdbc.update("UPDATE users SET is_active = 0 WHERE id = ?", doctorId());
-        transfer(reception, p, doctorBId).expectStatus(200);
-        var res = transfer(reception, p, doctorId()).expectStatus(400);
-        assertThat(res.json().get("error").get("fields").get("doctorId").stringValue()).isEqualTo("Bác sĩ này không còn nhận bệnh nhân.");
-        assertThat(doctorOf(p)).isEqualTo(doctorBId);
+    @DisplayName("[java] hai bác sĩ gọi cùng một người đồng thời: chỉ một người nhận, dữ liệu khớp")
+    void haiBacSiGoiDongThoi() throws Exception {
+        User a = users.findById(doctorId()).orElseThrow();
+        User b = users.findById(doctorBId).orElseThrow();
+        for (int round = 0; round < 10; round++) {
+            long appt = todayAppointmentInDb("Người " + round);
+            checkIn(reception, appt).expectStatus(200);
+            long checkin = checkinId(appt);
+            var pool = java.util.concurrent.Executors.newFixedThreadPool(2);
+            var gate = new java.util.concurrent.CountDownLatch(1);
+            List<java.util.concurrent.Future<Boolean>> futures = List.of(a, b).stream().map(d -> pool.submit(() -> {
+                gate.await();
+                try {
+                    queue.call(d, checkin, Instant.now());
+                    return true;
+                } catch (RuntimeException e) {
+                    return false;
+                }
+            })).toList();
+            gate.countDown();
+            List<Boolean> results = new java.util.ArrayList<>();
+            for (var f : futures) results.add(f.get());
+            pool.shutdown();
+            assertThat(results.stream().filter(r -> r).count()).as("vòng " + round).isEqualTo(1);
+            long expected = results.get(0) ? a.getId() : b.getId();
+            assertThat(doctorOf(appt)).isEqualTo(expected);
+            assertThat(statusOf(appt)).isEqualTo("EXAMINING");
+        }
     }
 }

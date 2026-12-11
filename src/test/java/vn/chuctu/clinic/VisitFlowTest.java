@@ -58,7 +58,7 @@ class VisitFlowTest extends IntegrationTest {
                 java.sql.Timestamp.from(Instant.now().minusSeconds(86400)));
         long appt = jdbc.queryForObject("SELECT id FROM appointments WHERE ticket_code = ?", Long.class, "CT-PK-V-" + seq);
         businessClock.set(VnTime.slotInstant(today(), "08:05"));
-        checkIn(reception, appt, doctor.getId()).expectStatus(200);
+        checkIn(reception, appt).expectStatus(200);
         return appt;
     }
 
@@ -178,8 +178,8 @@ class VisitFlowTest extends IntegrationTest {
         doc.post("/api/staff/exam/" + id + "/undo-call", body()).expectStatus(200);
         assertThat(visitStatus(appt)).isEqualTo("WAITING");
         assertThat(apptStatus(appt)).isEqualTo("CHECKED_IN");
-        // Bác sĩ được lễ tân giao vẫn giữ nguyên: người đó về hàng chờ của đúng bác sĩ ấy
-        assertThat(jdbc.queryForObject("SELECT doctor_id FROM checkins WHERE id = ?", Long.class, Long.parseLong(id))).isEqualTo(doctor.getId());
+        // Về hàng chờ chung, bỏ bác sĩ đã gọi
+        assertThat(jdbc.queryForObject("SELECT doctor_id FROM checkins WHERE id = ?", Long.class, Long.parseLong(id))).isNull();
     }
 
     @Test

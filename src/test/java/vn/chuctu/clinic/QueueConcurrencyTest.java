@@ -202,11 +202,10 @@ class QueueConcurrencyTest extends IntegrationTest {
     @DisplayName("[java] check-in hai lần đồng thời: một thành công, một lỗi, chỉ một check-in hiệu lực")
     void checkinHaiLanDongThoi() throws Exception {
         LocalDate date = VnTime.today(businessClock.now());
-        var doctor = users.findById(doctorId()).orElseThrow();
         for (int round = 0; round < ROUNDS; round++) {
             long appt = appointment(date, "BOOKED");
 
-            List<Outcome> results = parallel(2, i -> run(() -> queue.checkIn(staff, appt, doctor)));
+            List<Outcome> results = parallel(2, i -> run(() -> queue.checkIn(staff, appt)));
 
             assertThat(results.stream().filter(Outcome::ok).count()).as("vòng " + round).isEqualTo(1);
             assertThat(results.stream().filter(r -> !r.ok()).map(Outcome::errorCode).toList())

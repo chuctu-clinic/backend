@@ -7,7 +7,7 @@ import vn.chuctu.clinic.account.UserRepository;
 import vn.chuctu.clinic.common.Errors;
 import vn.chuctu.clinic.duty.DutyRosterService;
 
-/** Kiểm tra người được giao phụ trách bệnh nhân: đúng vai trò, tài khoản đang hoạt động và đang trực nếu ca hiện tại đã có lịch. */
+/** Kiểm tra kỹ thuật viên bác sĩ giao điều trị: đúng vai trò, tài khoản đang hoạt động và đang trực nếu ca hiện tại đã có lịch. */
 @Component
 public class Assignees {
 
@@ -17,11 +17,6 @@ public class Assignees {
     public Assignees(UserRepository users, DutyRosterService duty) {
         this.users = users;
         this.duty = duty;
-    }
-
-    /** Bác sĩ được lễ tân giao khám (trường doctorId). */
-    public User requireDoctor(Long id) {
-        return require(id, "DOCTOR", "doctorId", "Vui lòng chọn bác sĩ khám.", "Bác sĩ này không còn nhận bệnh nhân.", "Bác sĩ này không trực ca hiện tại.");
     }
 
     /** Kỹ thuật viên được bác sĩ giao điều trị (trường technicianId). */

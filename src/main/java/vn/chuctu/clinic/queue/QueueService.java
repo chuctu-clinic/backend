@@ -154,9 +154,9 @@ public class QueueService {
     /**
      * Check-in một phiếu hôm nay (UC.7.3). Đổi trạng thái phiếu và tạo dòng check-in trong cùng một giao dịch: một trong hai
      * lỗi thì cả hai quay lui (thay cho code bù trừ của Node). Check-in không lấp chỗ điều trị: người vừa đến vào hàng chờ khám
-     * của bác sĩ. {@code doctor}: bác sĩ lễ tân giao khám (đã kiểm bằng Assignees). Trả về mã check-in mới.
+     * chung, bác sĩ nào gọi thì người đó khám. Trả về mã check-in mới.
      */
-    public long checkIn(User staff, long appointmentId, User doctor) {
+    public long checkIn(User staff, long appointmentId) {
         Instant now = businessClock.now().truncatedTo(ChronoUnit.MILLIS);
         Appointment appt = appointments.findById(appointmentId).orElseThrow(() -> Errors.notFound("Không tìm thấy phiếu khám."));
         if ("CANCELLED".equals(appt.getStatus())) throw Errors.conflict("Phiếu khám đã huỷ nên không check-in được.", "CANCELLED");
@@ -175,19 +175,18 @@ public class QueueService {
             var keys = new GeneratedKeyHolder();
             jdbc.update(con -> {
                 PreparedStatement ps = con.prepareStatement("INSERT INTO checkins (appointment_id, patient_id, visit_date, check_in_time, "
-                        + "priority_group, status, created_at, doctor_id) VALUES (?, ?, ?, ?, ?, 'WAITING', ?, ?)", Statement.RETURN_GENERATED_KEYS);
+                        + "priority_group, status, created_at) VALUES (?, ?, ?, ?, ?, 'WAITING', ?)", Statement.RETURN_GENERATED_KEYS);
                 ps.setLong(1, appt.getId());
                 ps.setLong(2, appt.getPatientId());
                 ps.setObject(3, today);
                 ps.setObject(4, Tx.utc(now));
                 ps.setString(5, group);
                 ps.setObject(6, Tx.utc(clock.instant()));
-                ps.setLong(7, doctor.getId());
                 return ps;
             }, keys);
             return keys.getKey().longValue();
         });
-        // Người vừa check-in vào hàng chờ khám của bác sĩ; chỗ điều trị chỉ dành cho người đã được chỉ định
+        // Người vừa check-in vào hàng chờ khám chung; chỗ điều trị chỉ dành cho người đã được chỉ định
         return checkinId;
     }
 
@@ -256,12 +255,10 @@ public class QueueService {
     }
 
     /**
-     * Gọi một người từ hàng chờ khám vào khám sơ bộ. false: người đó không còn chờ hoặc vừa được chuyển sang bác sĩ khác (bị
-     * gọi, hoàn tác, huỷ hay chuyển trước). Bác sĩ được giao giữ nguyên; chỉ lượt cũ chưa có bác sĩ mới ghi người gọi.
+     * Gọi một người từ hàng chờ khám chung vào khám sơ bộ; người gọi thành bác sĩ khám lượt đó. false: người đó không còn chờ
+     * (bị bác sĩ khác gọi, hoàn tác hay huỷ trước).
      */
     private boolean callOne(Checkin checkin, User doctor, Instant now) {
-        Long assigned = checkin.getDoctorId();
-        Long newDoctor = assigned == null ? doctor.getId() : assigned;
         Boolean called = tx.once(status -> {
             int moved = jdbc.update("UPDATE appointments SET status = 'IN_PROGRESS', updated_at = ? WHERE id = ? AND status = 'CHECKED_IN'",
                     Tx.utc(clock.instant()), checkin.getAppointmentId());
@@ -270,7 +267,7 @@ public class QueueService {
                 return false;
             }
             int changed = jdbc.update("UPDATE checkins SET status = 'EXAMINING', doctor_id = ?, exam_started_at = ? WHERE id = ? "
-                    + "AND status = 'WAITING' AND doctor_id <=> ?", newDoctor, Tx.utc(now), checkin.getId(), assigned);
+                    + "AND status = 'WAITING'", doctor.getId(), Tx.utc(now), checkin.getId());
             if (changed != 1) {
                 status.setRollbackOnly();
                 return false;
@@ -280,13 +277,11 @@ public class QueueService {
         return Boolean.TRUE.equals(called);
     }
 
-    /** Bác sĩ gọi người đầu hàng chờ khám của mình (Quản trị viên: hàng chung). Trả về mã check-in vừa được gọi. */
+    /** Bác sĩ gọi người đầu hàng chờ khám chung. Trả về mã check-in vừa được gọi. */
     public long callNext(User doctor, LocalDate date, Instant now) {
         Set<Long> skipped = new HashSet<>();
-        boolean admin = "ADMIN".equals(doctor.getRole());
         for (int attempt = 0; attempt < 50; attempt++) {
-            List<Checkin> waiting = waitingList(date).stream().filter(c -> !skipped.contains(c.getId()))
-                    .filter(c -> admin || doctor.getId().equals(c.getDoctorId())).toList();
+            List<Checkin> waiting = waitingList(date).stream().filter(c -> !skipped.contains(c.getId())).toList();
             if (waiting.isEmpty()) throw Errors.conflict("Chưa có ai đang chờ khám.", "QUEUE_EMPTY");
             Checkin head = waiting.get(0);
             if (callOne(head, doctor, now)) return head.getId();
@@ -295,25 +290,10 @@ public class QueueService {
         throw Errors.conflict("Hàng chờ vừa thay đổi, vui lòng thử lại.", "STALE");
     }
 
-    /** Bác sĩ gọi đúng một người trong hàng chờ khám của mình (gọi trước người đứng trên); Quản trị viên gọi được mọi người. */
+    /** Bác sĩ gọi đúng một người trong hàng chờ khám chung (gọi trước người đứng trên). */
     public void call(User doctor, long checkinId, Instant now) {
         Checkin checkin = checkins.findById(checkinId).filter(c -> "WAITING".equals(c.getStatus())).orElseThrow(QueueService::notWaiting);
-        if (!"ADMIN".equals(doctor.getRole()) && !doctor.getId().equals(checkin.getDoctorId())) {
-            throw notYours(checkin.getDoctorId() == null ? null : users.findById(checkin.getDoctorId()).map(User::getFullName).orElse(null));
-        }
         if (!callOne(checkin, doctor, now)) throw notWaiting();
-    }
-
-    /**
-     * Lễ tân chuyển người còn chờ khám sang bác sĩ khác (đã kiểm bằng Assignees). Vị trí trong hàng giữ nguyên vì hàng xếp
-     * theo nhóm ưu tiên và giờ check-in.
-     */
-    public void transferDoctor(long checkinId, User doctor) {
-        int changed = jdbc.update("UPDATE checkins SET doctor_id = ? WHERE id = ? AND status = 'WAITING'", doctor.getId(), checkinId);
-        if (changed != 1) {
-            if (checkins.findById(checkinId).isEmpty()) throw Errors.notFound("Không tìm thấy lượt check-in.");
-            throw Errors.conflict("Bệnh nhân đã được gọi vào khám nên không chuyển bác sĩ được.", "NOT_WAITING");
-        }
     }
 
     private Checkin requireStatus(long checkinId, String status, String message, String code) {
@@ -332,8 +312,8 @@ public class QueueService {
             int moved = jdbc.update("UPDATE appointments SET status = 'CHECKED_IN', updated_at = ? WHERE id = ? AND status = 'IN_PROGRESS'",
                     Tx.utc(clock.instant()), checkin.getAppointmentId());
             if (moved != 1) throw Errors.conflict(STALE_APPOINTMENT, "STALE");
-            // Bác sĩ được giao giữ nguyên: người đó về hàng chờ của đúng bác sĩ ấy
-            int changed = jdbc.update("UPDATE checkins SET status = 'WAITING', exam_started_at = NULL WHERE id = ? "
+            // Về hàng chờ chung, bỏ bác sĩ đã gọi để bác sĩ nào cũng gọi lại được
+            int changed = jdbc.update("UPDATE checkins SET status = 'WAITING', doctor_id = NULL, exam_started_at = NULL WHERE id = ? "
                     + "AND status = 'EXAMINING'", checkinId);
             if (changed != 1) throw Errors.conflict(NOT_EXAMINING, "NOT_EXAMINING");
             return null;
@@ -745,7 +725,7 @@ public class QueueService {
 
     /**
      * Thông tin check-in của từng phiếu trong ngày, gắn vào Lịch trong ngày: giờ check-in, giờ vào khám, nhóm ưu tiên, bác sĩ
-     * được giao và thứ tự trong hàng chờ của bác sĩ đó (mỗi bác sĩ một hàng). Khoá của kết quả là mã phiếu khám.
+     * đang khám và thứ tự trong hàng chờ khám chung. Khoá của kết quả là mã phiếu khám.
      */
     public Map<Long, Map<String, Object>> checkinsByAppointment(Collection<Long> appointmentIds) {
         Map<Long, Map<String, Object>> out = new HashMap<>();
@@ -758,12 +738,7 @@ public class QueueService {
         for (LocalDate date : waitingDates) {
             List<Checkin> list = new ArrayList<>(checkins.findByVisitDateAndStatus(date, "WAITING"));
             sortWaiting(list);
-            // Đánh số riêng trong hàng của từng bác sĩ (lượt cũ chưa giao bác sĩ là một hàng riêng)
-            Map<Long, Integer> next = new HashMap<>();
-            for (Checkin c : list) {
-                int no = next.merge(c.getDoctorId() == null ? 0L : c.getDoctorId(), 1, Integer::sum);
-                order.put(c.getId(), no);
-            }
+            for (int i = 0; i < list.size(); i++) order.put(list.get(i).getId(), i + 1);
         }
         Map<Long, String> names = staffNames(found);
         for (Checkin c : found) {

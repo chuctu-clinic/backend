@@ -56,12 +56,8 @@ public class QueueController {
     // ---------- Tiếp tân ----------
 
     @PostMapping("/appointments/{id}/checkin")
-    Map<String, Object> checkIn(@PathVariable long id, @RequestBody(required = false) JsonNode json) {
-        Body body = Body.of(json);
-        var doctorId = body.id("doctorId");
-        body.check();
-        User doctor = assignees.requireDoctor(doctorId.isPresent() ? doctorId.get() : null);
-        queue.checkIn(currentUser.require(), id, doctor);
+    Map<String, Object> checkIn(@PathVariable long id) {
+        queue.checkIn(currentUser.require(), id);
         return appointment(id);
     }
 
@@ -69,16 +65,6 @@ public class QueueController {
     Map<String, Object> undoCheckIn(@PathVariable long id) {
         queue.undoCheckIn(id);
         return appointment(id);
-    }
-
-    /** Lễ tân chuyển người còn chờ khám sang bác sĩ khác. */
-    @PostMapping("/checkins/{checkinId}/doctor")
-    Map<String, Object> transferDoctor(@PathVariable long checkinId, @RequestBody(required = false) JsonNode json) {
-        Body body = Body.of(json);
-        var doctorId = body.id("doctorId");
-        body.check();
-        queue.transferDoctor(checkinId, assignees.requireDoctor(doctorId.isPresent() ? doctorId.get() : null));
-        return state();
     }
 
     @GetMapping("/queue")

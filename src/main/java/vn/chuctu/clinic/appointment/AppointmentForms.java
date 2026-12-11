@@ -58,13 +58,7 @@ final class AppointmentForms {
     }
 
     /** Tiếp tân đặt hộ; checkInNow = check-in ngay sau khi tạo phiếu. */
-    record CounterBooking(BookingRequest request, boolean checkInNow, Long doctorId) {}
-
-    /** Mã bác sĩ được giao khám (null khi không gửi; Assignees báo lỗi trường doctorId). */
-    private static Long optionalId(Body b, String field) {
-        Opt<Long> id = b.id(field);
-        return id.isPresent() ? id.get() : null;
-    }
+    record CounterBooking(BookingRequest request, boolean checkInNow) {}
 
     static CounterBooking counterBooking(Body b) {
         Long patientId = requiredId(b, "patientId");
@@ -72,20 +66,18 @@ final class AppointmentForms {
         LocalDate date = b.requiredDate("slotDate");
         String start = slotStart(b);
         boolean checkInNow = b.optionalBoolean("checkInNow", false);
-        Long doctorId = optionalId(b, "doctorId");
         b.check();
-        return new CounterBooking(new BookingRequest(patientId, serviceType, date, start, null), checkInNow, doctorId);
+        return new CounterBooking(new BookingRequest(patientId, serviceType, date, start, null), checkInNow);
     }
 
     /** Tiếp nhận tại quầy: server tự chọn khung giờ hôm nay. */
-    record WalkIn(long patientId, String serviceType, Long doctorId) {}
+    record WalkIn(long patientId, String serviceType) {}
 
     static WalkIn walkIn(Body b) {
         Long patientId = requiredId(b, "patientId");
         String serviceType = serviceType(b);
-        Long doctorId = optionalId(b, "doctorId");
         b.check();
-        return new WalkIn(patientId, serviceType, doctorId);
+        return new WalkIn(patientId, serviceType);
     }
 
     record Slot(LocalDate date, String start) {}

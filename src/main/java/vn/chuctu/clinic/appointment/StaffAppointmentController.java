@@ -17,7 +17,6 @@ import tools.jackson.databind.JsonNode;
 import vn.chuctu.clinic.account.User;
 import vn.chuctu.clinic.common.Body;
 import vn.chuctu.clinic.common.VnTime;
-import vn.chuctu.clinic.queue.Assignees;
 import vn.chuctu.clinic.queue.QueueService;
 import vn.chuctu.clinic.record.RecordService;
 import vn.chuctu.clinic.security.CurrentUser;
@@ -30,7 +29,6 @@ import vn.chuctu.clinic.security.CurrentUser;
 @RequestMapping("/api/staff")
 public class StaffAppointmentController {
 
-    private final Assignees assignees;
     private final AppointmentService appointments;
     private final SlotService slots;
     private final QueueService queue;
@@ -39,8 +37,7 @@ public class StaffAppointmentController {
     private final Clock clock;
 
     public StaffAppointmentController(AppointmentService appointments, SlotService slots, QueueService queue, RecordService records,
-            CurrentUser currentUser, Clock clock, Assignees assignees) {
-        this.assignees = assignees;
+            CurrentUser currentUser, Clock clock) {
         this.records = records;
         this.appointments = appointments;
         this.queue = queue;
@@ -106,13 +103,9 @@ public class StaffAppointmentController {
         Body body = Body.of(json);
         var form = AppointmentForms.counterBooking(body);
         // Không phải hôm nay hay ngoài giờ nhận bệnh thì báo trước, không tạo phiếu rồi mới lỗi ở bước check-in
-        User doctor = null;
-        if (form.checkInNow()) {
-            queue.assertCanCheckInOn(form.request().slotDate());
-            doctor = assignees.requireDoctor(form.doctorId());
-        }
+        if (form.checkInNow()) queue.assertCanCheckInOn(form.request().slotDate());
         Appointment appt = appointments.counterBook(staff, form.request());
-        if (form.checkInNow()) queue.checkIn(staff, appt.getId(), doctor);
+        if (form.checkInNow()) queue.checkIn(staff, appt.getId());
         return ResponseEntity.status(HttpStatus.CREATED).body(Map.of("appointment", appointments.getStaffAppointment(appt.getId())));
     }
 
@@ -123,9 +116,8 @@ public class StaffAppointmentController {
         var form = AppointmentForms.walkIn(Body.of(json));
         // Ngoài giờ nhận bệnh thì báo trước, không tạo phiếu rồi mới lỗi ở bước check-in
         queue.assertCanCheckInOn(VnTime.today(clock.instant()));
-        User doctor = assignees.requireDoctor(form.doctorId());
         Appointment appt = appointments.walkIn(staff, form.patientId(), form.serviceType());
-        queue.checkIn(staff, appt.getId(), doctor);
+        queue.checkIn(staff, appt.getId());
         return ResponseEntity.status(HttpStatus.CREATED).body(Map.of("appointment", appointments.getStaffAppointment(appt.getId())));
     }
 

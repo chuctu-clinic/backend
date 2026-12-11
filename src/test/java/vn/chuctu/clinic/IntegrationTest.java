@@ -87,14 +87,9 @@ public abstract class IntegrationTest {
         return technicianId;
     }
 
-    /** Lễ tân (hoặc Quản trị viên) check-in phiếu này và giao cho bác sĩ mặc định. */
+    /** Lễ tân (hoặc Quản trị viên) check-in phiếu này: bệnh nhân vào hàng chờ khám chung. */
     protected TestClient.Result checkIn(TestClient staff, long appointmentId) {
-        return checkIn(staff, appointmentId, doctorId());
-    }
-
-    /** Lễ tân (hoặc Quản trị viên) check-in phiếu này và giao cho bác sĩ đã chọn. */
-    protected TestClient.Result checkIn(TestClient staff, long appointmentId, long doctorId) {
-        return staff.post("/api/staff/appointments/" + appointmentId + "/checkin", TestClient.body("doctorId", String.valueOf(doctorId)));
+        return staff.post("/api/staff/appointments/" + appointmentId + "/checkin", TestClient.body());
     }
 
     /** Phiếu hôm nay (giờ Việt Nam) khung 08:00 của một hồ sơ mới, tạo thẳng trong database. */

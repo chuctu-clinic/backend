@@ -79,39 +79,6 @@ class DutyFilterTest extends IntegrationTest {
     }
 
     @Test
-    @DisplayName("check-in, tiếp nhận tại quầy, đặt hộ giao bác sĩ ngoài ca thì bị chặn và không tạo phiếu")
-    void checkInBacSiNgoaiCaBiChan() {
-        long b = createUser("DOCTOR").getId();
-        roster("MORNING", doctorId());
-        long appt = todayAppointmentInDb("Bệnh nhân A");
-        var res = checkIn(reception, appt, b).expectStatus(400);
-        assertThat(field(res, "doctorId")).isEqualTo(OFF_DOCTOR);
-        assertThat(jdbc.queryForObject("SELECT status FROM appointments WHERE id = ?", String.class, appt)).isEqualTo("BOOKED");
-        checkIn(reception, appt, doctorId()).expectStatus(200);
-
-        String patientId = newPatient();
-        int before = appointmentCount();
-        res = reception.post("/api/staff/appointments/walk-in", body("patientId", patientId, "serviceType", "CHAM_CUU",
-                "doctorId", String.valueOf(b))).expectStatus(400);
-        assertThat(field(res, "doctorId")).isEqualTo(OFF_DOCTOR);
-        res = reception.post("/api/staff/appointments", body("patientId", patientId, "serviceType", "CHAM_CUU", "slotDate", today.toString(),
-                "slotStart", "15:00", "checkInNow", true, "doctorId", String.valueOf(b))).expectStatus(400);
-        assertThat(field(res, "doctorId")).isEqualTo(OFF_DOCTOR);
-        assertThat(appointmentCount()).isEqualTo(before);
-    }
-
-    @Test
-    @DisplayName("chuyển sang bác sĩ ngoài ca thì bị chặn")
-    void chuyenBacSiNgoaiCaBiChan() {
-        long b = createUser("DOCTOR").getId();
-        roster("MORNING", doctorId());
-        long appt = todayAppointmentInDb("Bệnh nhân A");
-        checkIn(reception, appt).expectStatus(200);
-        var res = reception.post("/api/staff/checkins/" + checkinId(appt) + "/doctor", body("doctorId", String.valueOf(b))).expectStatus(400);
-        assertThat(field(res, "doctorId")).isEqualTo(OFF_DOCTOR);
-    }
-
-    @Test
     @DisplayName("chỉ định và chuyển kỹ thuật viên ngoài ca thì bị chặn")
     void chiDinhVaChuyenKtvNgoaiCaBiChan() {
         long c = createUser("TECHNICIAN").getId();
@@ -188,17 +155,17 @@ class DutyFilterTest extends IntegrationTest {
     }
 
     @Test
-    @DisplayName("gỡ khỏi ca vẫn gọi được bệnh nhân cũ")
+    @DisplayName("gỡ khỏi ca vẫn làm tiếp được bệnh nhân mình đã gọi vào khám")
     void goKhoiCaVanGoiDuocBenhNhanCu() {
         long a = doctorId();
         long b = createUser("DOCTOR").getId();
         roster("MORNING", a);
         long appt = todayAppointmentInDb("Bệnh nhân A");
         checkIn(reception, appt).expectStatus(200);
-        jdbc.update("DELETE FROM duty_shifts WHERE user_id = ?", a);
-        roster("MORNING", b);
-        assertThat(jdbc.queryForObject("SELECT doctor_id FROM checkins WHERE appointment_id = ?", Long.class, appt)).isEqualTo(a);
         TestClient doctor = loginAs(users.findById(a).orElseThrow());
         doctor.post("/api/staff/exam/" + checkinId(appt) + "/call", body()).expectStatus(200);
+        jdbc.update("DELETE FROM duty_shifts WHERE user_id = ?", a);
+        roster("MORNING", b);
+        orderTreatment(doctor, appt);
     }
 }
