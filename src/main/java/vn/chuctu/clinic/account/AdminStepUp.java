@@ -30,7 +30,15 @@ public class AdminStepUp {
      * challenge khác null: chưa làm gì, trả 202 kèm thông tin mã; null: được làm tiếp. used: mã vừa dùng (null nếu không cần
      * mã), để trả lại nếu thao tác thất bại.
      */
-    public record Result(Map<String, Object> challenge, VerificationCode used) {}
+    public record Result(Map<String, Object> challenge, VerificationCode used) {
+        /** Đã nhập đúng mã: được thao tác cả khi đích (vừa) là Quản trị viên. */
+        public boolean confirmed() {
+            return used != null;
+        }
+    }
+
+    private static final Map<String, String> ACTION_LABELS = Map.of("ROLE", "đổi vai trò của", "UPDATE", "sửa thông tin của",
+            "LOCK", "khoá", "RESET_PASSWORD", "đặt lại mật khẩu của");
 
     private static final Result PASS = new Result(null, null);
 
@@ -64,7 +72,9 @@ public class AdminStepUp {
             data.put("action", action);
             data.put("targetId", String.valueOf(targetId));
             data.put("payloadHash", hash);
-            Map<String, Object> out = new LinkedHashMap<>(otp.issue(key, PURPOSE, data, actor.getEmail()));
+            String intro = "Bạn vừa yêu cầu " + ACTION_LABELS.getOrDefault(action, "thay đổi") + " tài khoản Quản trị viên "
+                    + target.getFullName() + " tại Phòng khám Chúc Từ. Nhập mã để xác nhận đó là bạn.";
+            Map<String, Object> out = new LinkedHashMap<>(otp.issue(key, PURPOSE, data, actor.getEmail(), intro));
             out.put("otpRequired", true);
             out.put("email", actor.getEmail());
             return new Result(out, null);

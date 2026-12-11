@@ -5,7 +5,13 @@ import static vn.chuctu.clinic.TestClient.body;
 
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
 import org.junit.jupiter.api.BeforeEach;
+import org.springframework.beans.factory.annotation.Autowired;
+import vn.chuctu.clinic.account.AccountService;
+import vn.chuctu.clinic.account.User;
+import vn.chuctu.clinic.common.ApiException;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import tools.jackson.databind.JsonNode;
@@ -203,5 +209,52 @@ class AdminStepUpTest extends IntegrationTest {
         admin.patch("/api/admin/accounts/" + b, body("email", "moi@chuctu.vn", "code", c)).expectStatus(409);
         jdbc.update("UPDATE users SET email = 'letan@chuctu.vn' WHERE email = 'moi@chuctu.vn' AND id <> ?", Long.parseLong(b));
         admin.patch("/api/admin/accounts/" + b, body("email", "moi@chuctu.vn", "code", c)).expectStatus(200);
+    }
+
+    @Autowired AccountService accounts;
+
+    private User adminUser() {
+        return users.findAll().stream().filter(u -> "admin@chuctu.vn".equals(u.getEmail())).findFirst().orElseThrow();
+    }
+
+    @Test
+    @DisplayName("mã gửi dạng số thì báo lỗi ô mã, không xin mã mới")
+    void maKhongPhaiChuoi() {
+        var res = admin.put("/api/admin/accounts/" + b + "/role", "{\"role\":\"DOCTOR\",\"code\":123456}").expectStatus(400);
+        assertThat(errorCode(res)).isEqualTo("VALIDATION");
+        assertThat(res.json().get("error").get("fields").get("code").stringValue()).isEqualTo("Expected string, received number");
+        assertThat(adminCodes()).isZero();
+    }
+
+    @Test
+    @DisplayName("tài khoản vừa thành Quản trị viên sau bước kiểm mã thì thao tác không mã bị từ chối")
+    void dichVuaThanhAdmin() {
+        User me = adminUser();
+        long id = Long.parseLong(b);
+        // Giả lập: lúc kiểm, đích chưa là Quản trị viên nên không cần mã (confirmed = false); lúc làm, đích đã là Quản trị viên
+        for (Runnable action : java.util.List.<Runnable>of(
+                () -> accounts.setAccountActive(me, id, false, false),
+                () -> accounts.resetPassword(me, id, "MatKhauTam1", false),
+                () -> accounts.setRole(me, id, "DOCTOR", false),
+                () -> accounts.updateAccount(me, id, new vn.chuctu.clinic.account.AccountForms.UpdateData(
+                        vn.chuctu.clinic.common.Opt.of("Tên Mới"), vn.chuctu.clinic.common.Opt.absent(),
+                        vn.chuctu.clinic.common.Opt.absent(), vn.chuctu.clinic.common.Opt.absent(), null), false))) {
+            assertThatThrownBy(action::run).isInstanceOf(ApiException.class)
+                    .satisfies(e -> assertThat(((ApiException) e).code()).isEqualTo("NEEDS_CONFIRM"));
+        }
+        assertThat(roleOf(b)).isEqualTo("ADMIN");
+        assertThat(jdbc.queryForObject("SELECT is_active FROM users WHERE id = ?", Boolean.class, id)).isTrue();
+        assertThat(jdbc.queryForObject("SELECT full_name FROM users WHERE id = ?", String.class, id)).isEqualTo("Tài khoản ADMIN");
+    }
+
+    @Test
+    @DisplayName("mã thao tác quản trị không tính vào giới hạn mã quên mật khẩu")
+    void gioiHanRieng() {
+        for (int i = 0; i < 5; i++) {
+            admin.put("/api/admin/accounts/" + b + "/role", body("role", "DOCTOR")).expectStatus(202);
+            waitResend();
+        }
+        admin.put("/api/admin/accounts/" + b + "/role", body("role", "DOCTOR")).expectStatus(429);
+        client().post("/api/auth/staff/forgot-password", body("email", "admin@chuctu.vn")).expectStatus(200);
     }
 }

@@ -74,10 +74,13 @@ public final class AccountForms {
         return tempPassword;
     }
 
-    /** Mã xác nhận thao tác trên Quản trị viên khác (AdminStepUp); null nếu không gửi hoặc không phải chuỗi. */
+    /** Mã xác nhận thao tác trên Quản trị viên khác (AdminStepUp); null nếu không gửi. Gửi sai kiểu thì báo lỗi ô mã. */
     public static String code(JsonNode json) {
-        JsonNode node = json == null || !json.isObject() ? null : json.get("code");
-        return node != null && node.isString() ? node.stringValue() : null;
+        if (json == null) return null;
+        Body b = Body.of(json);
+        String code = b.optionalString("code", s -> null).get();
+        b.check();
+        return code;
     }
 
     /** Nội dung PATCH viết thành chuỗi để AdminStepUp băm: ô không gửi, gửi null và gửi giá trị khác nhau. */

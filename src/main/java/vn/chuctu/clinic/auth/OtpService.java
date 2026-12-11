@@ -67,11 +67,19 @@ public class OtpService {
      * thì gửi mã tới email đó thay vì tin nhắn.
      */
     public Map<String, Object> issue(String phone, String purpose, JsonNode registerData, String email) {
+        return issue(phone, purpose, registerData, email, null);
+    }
+
+    /** intro: câu mở đầu email thay cho câu mặc định của mục đích (vd. nêu tên tài khoản bị thao tác); null là mặc định. */
+    public Map<String, Object> issue(String phone, String purpose, JsonNode registerData, String email, String intro) {
         Instant now = clock.instant().truncatedTo(ChronoUnit.MILLIS);
         Instant since = now.minus(1, ChronoUnit.HOURS);
         List<VerificationCode> recent = email != null
                 ? codes.findByEmailAndCreatedAtGreaterThanEqualOrderByCreatedAtDescIdDesc(email, since)
                 : codes.findByPhoneAndEmailIsNullAndCreatedAtGreaterThanEqualOrderByCreatedAtDescIdDesc(phone, since);
+        // Mã thao tác quản trị tính giới hạn riêng, không làm hết lượt mã quên mật khẩu, đổi email của cùng địa chỉ
+        boolean adminAction = "ADMIN_ACTION".equals(purpose);
+        recent = recent.stream().filter(c -> "ADMIN_ACTION".equals(c.getPurpose()) == adminAction).toList();
         int maxPerHour = email != null ? Rules.OTP_EMAIL_MAX_PER_HOUR : Rules.OTP_MAX_PER_HOUR;
 
         for (VerificationCode c : recent) {
@@ -107,7 +115,7 @@ public class OtpService {
         record.setCreatedAt(now);
         record = codes.save(record);
         try {
-            if (email != null) emailGateway.sendCode(email, code, purpose);
+            if (email != null) emailGateway.sendCode(email, code, purpose, intro);
             else if (!firebase) sms.sendVerificationCode(phone, code, purpose);
         } catch (RuntimeException e) {
             // Gửi không được thì không tính lần xin mã này

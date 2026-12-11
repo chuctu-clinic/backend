@@ -53,6 +53,11 @@ public class EmailGateway {
     }
 
     public void sendCode(String email, String code, String purpose) {
+        sendCode(email, code, purpose, null);
+    }
+
+    /** customIntro: câu mở đầu thay cho câu mặc định của mục đích; null là mặc định. */
+    public void sendCode(String email, String code, String purpose, String customIntro) {
         switch (config.emailProvider) {
             case "console" -> {
                 if (config.isProd) {
@@ -67,7 +72,7 @@ public class EmailGateway {
             case "smtp", "brevo" -> {
                 Content c = content(purpose);
                 String subject = c == null ? "Mã xác nhận — Phòng khám Chúc Từ" : c.subject();
-                String intro = c == null ? "" : c.intro();
+                String intro = customIntro != null ? customIntro : c == null ? "" : c.intro();
                 String text = intro + "\n\nMã xác nhận: " + code + "\nMã dùng được trong " + Rules.OTP_TTL_MINUTES + " phút.\n\n"
                         + OUTRO + "\n\nPhòng khám Chúc Từ";
                 try {
@@ -120,7 +125,7 @@ public class EmailGateway {
     /** Cùng nội dung HTML với message() của emailGateway.js. */
     static String html(String intro, String code) {
         return "<div style=\"font-family:Arial,sans-serif;font-size:16px;line-height:1.6;color:#2a2118;max-width:520px\">\n"
-                + "  <p>" + intro + "</p>\n"
+                + "  <p>" + escape(intro) + "</p>\n"
                 + "  <p style=\"margin:24px 0 8px\">Mã xác nhận của bạn:</p>\n"
                 + "  <p style=\"font-size:32px;font-weight:700;letter-spacing:8px;color:#2e5b37;margin:0 0 8px\">" + code + "</p>\n"
                 + "  <p>Mã dùng được trong " + Rules.OTP_TTL_MINUTES + " phút.</p>\n"

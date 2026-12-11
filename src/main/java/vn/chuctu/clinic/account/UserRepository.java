@@ -6,7 +6,9 @@ import java.util.List;
 import java.util.Optional;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
+import jakarta.persistence.LockModeType;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
@@ -89,9 +91,29 @@ public interface UserRepository extends JpaRepository<User, Long> {
     @Query("update User u set u.active = :active, u.updatedAt = :now where u.id = :id")
     int setActive(@Param("id") Long id, @Param("active") boolean active, @Param("now") Instant now);
 
+    /** Như setActive, nhưng không ghi nếu đích là Quản trị viên mà thao tác chưa qua mã xác nhận (AdminStepUp). */
+    @Transactional
+    @Modifying
+    @Query("update User u set u.active = :active, u.updatedAt = :now where u.id = :id and (:confirmed = true or u.role <> 'ADMIN')")
+    int setActiveGuarded(@Param("id") Long id, @Param("active") boolean active, @Param("now") Instant now,
+            @Param("confirmed") boolean confirmed);
+
+    /** Đọc và khoá dòng tới hết giao dịch: vai trò không đổi giữa lúc kiểm và lúc ghi. */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select u from User u where u.id = :id")
+    Optional<User> findForUpdate(@Param("id") Long id);
+
     /** Admin cấp mật khẩu tạm: chỉ ghi mật khẩu và cờ phải đổi mật khẩu. */
     @Transactional
     @Modifying
     @Query("update User u set u.passwordHash = :hash, u.mustChangePassword = true, u.updatedAt = :now where u.id = :id")
     int setTempPassword(@Param("id") Long id, @Param("hash") String hash, @Param("now") Instant now);
+
+    /** Như setTempPassword, nhưng không ghi nếu đích là Quản trị viên mà thao tác chưa qua mã xác nhận. */
+    @Transactional
+    @Modifying
+    @Query("update User u set u.passwordHash = :hash, u.mustChangePassword = true, u.updatedAt = :now "
+            + "where u.id = :id and (:confirmed = true or u.role <> 'ADMIN')")
+    int setTempPasswordGuarded(@Param("id") Long id, @Param("hash") String hash, @Param("now") Instant now,
+            @Param("confirmed") boolean confirmed);
 }

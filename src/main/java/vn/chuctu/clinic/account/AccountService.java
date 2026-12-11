@@ -201,15 +201,37 @@ public class AccountService {
         }
     }
 
-    /** Sửa thông tin; đọc lại và so mốc thời gian trong giao dịch, chỉ ghi các cột đã đổi, rồi đồng bộ hồ sơ chính chủ. */
-    public User updateAccount(long id, UpdateData data) {
+    static final String NEEDS_CONFIRM = "Tài khoản này vừa được đổi thành Quản trị viên. Cô chú thử lại để nhận mã xác nhận.";
+
+    /**
+     * Đích là Quản trị viên khác mà thao tác chưa qua mã (vì lúc kiểm đích chưa là Quản trị viên): từ chối. Gọi sau khi đã
+     * khoá dòng hoặc trong câu cập nhật có điều kiện, để vai trò không đổi giữa lúc kiểm và lúc ghi.
+     */
+    private static void assertConfirmed(User admin, User target, boolean confirmed) {
+        if (!confirmed && "ADMIN".equals(target.getRole()) && !target.getId().equals(admin.getId())) throw needsConfirm();
+    }
+
+    private static RuntimeException needsConfirm() {
+        return Errors.conflict(NEEDS_CONFIRM, "NEEDS_CONFIRM");
+    }
+
+    private User lockedAccount(long id) {
+        return users.findForUpdate(id).orElseThrow(() -> Errors.notFound(NOT_FOUND));
+    }
+
+    /**
+     * Sửa thông tin; đọc lại và so mốc thời gian trong giao dịch, chỉ ghi các cột đã đổi, rồi đồng bộ hồ sơ chính chủ.
+     * confirmed: đã qua mã xác nhận của AdminStepUp.
+     */
+    public User updateAccount(User admin, long id, UpdateData data, boolean confirmed) {
         String phone = data.phone().get();
         String email = data.email().get();
         // Vai trò đọc trong giao dịch, giữ lại để báo lỗi trùng đúng loại tài khoản nếu DB từ chối lúc ghi
         AtomicBoolean userAccount = new AtomicBoolean();
         try {
             return tx.execute(status -> {
-                User user = getAccount(id);
+                User user = lockedAccount(id);
+                assertConfirmed(admin, user, confirmed);
                 userAccount.set("USER".equals(user.getRole()));
                 PatientService.assertFresh(user.getInfoUpdatedAt() != null ? user.getInfoUpdatedAt() : user.getCreatedAt(),
                         data.expectedUpdatedAt());
@@ -230,10 +252,11 @@ public class AccountService {
     }
 
     /** Khoá tài khoản: không đăng nhập được nữa, phiếu khám đã đặt giữ nguyên (BR.33). */
-    public User setAccountActive(User admin, long id, boolean active) {
+    public User setAccountActive(User admin, long id, boolean active, boolean confirmed) {
         User user = getAccount(id);
         if (user.getId().equals(admin.getId())) throw Errors.badRequest("Không tự khoá tài khoản đang đăng nhập.");
-        users.setActive(id, active, now());
+        // Mở khoá không cần mã
+        if (users.setActiveGuarded(id, active, now(), confirmed || active) == 0) throw needsConfirm();
         return getAccount(id);
     }
 
@@ -241,13 +264,14 @@ public class AccountService {
      * Đổi vai trò giữa các vai trò nội bộ (hoặc giữ nguyên Người dùng). Người dùng đăng nhập bằng số điện thoại và mã OTP, nhân
      * viên bằng email và mật khẩu: hai loại tài khoản tách riêng nên không đổi qua lại; cần thì tạo tài khoản mới.
      */
-    public User setRole(User admin, long id, String role) {
+    public User setRole(User admin, long id, String role, boolean confirmed) {
         if (admin.getId().equals(id) && !"ADMIN".equals(role)) {
             throw Errors.badRequest("Không tự hạ quyền tài khoản đang đăng nhập.");
         }
         String[] before = new String[1];
         User saved = tx.execute(status -> {
-            User user = getAccount(id);
+            User user = lockedAccount(id);
+            assertConfirmed(admin, user, confirmed);
             assertRoleChange(admin, id, role, user);
             before[0] = user.getRole();
             user.setRole(role);
@@ -262,13 +286,13 @@ public class AccountService {
     }
 
     /** Cấp mật khẩu tạm khi không tự lấy lại được qua email. Tự đổi mật khẩu của mình thì ở trang Tài khoản. */
-    public User resetPassword(User admin, long id, String tempPassword) {
+    public User resetPassword(User admin, long id, String tempPassword, boolean confirmed) {
         User user = getAccount(id);
         if (user.getId().equals(admin.getId())) {
             throw Errors.badRequest("Không tự đặt lại mật khẩu của tài khoản đang đăng nhập.");
         }
         if (!user.isStaff()) throw Errors.badRequest("Tài khoản người dùng không dùng mật khẩu.");
-        users.setTempPassword(id, auth.hashPassword(tempPassword), now());
+        if (users.setTempPasswordGuarded(id, auth.hashPassword(tempPassword), now(), confirmed) == 0) throw needsConfirm();
         return getAccount(id);
     }
 }

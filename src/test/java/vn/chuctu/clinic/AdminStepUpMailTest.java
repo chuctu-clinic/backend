@@ -29,6 +29,7 @@ class AdminStepUpMailTest extends IntegrationTest {
         assertThat(mail.sent).hasSize(1);
         assertThat(mail.sent.get(0).to()).isEqualTo("admin@chuctu.vn");
         assertThat(mail.sent.get(0).subject()).contains("thao tác quản trị");
+        assertThat(mail.sent.get(0).text()).contains("đổi vai trò của tài khoản Quản trị viên Tài khoản ADMIN");
 
         Matcher m = Pattern.compile("Mã xác nhận: (\\d{6})").matcher(mail.sent.get(0).text());
         assertThat(m.find()).isTrue();

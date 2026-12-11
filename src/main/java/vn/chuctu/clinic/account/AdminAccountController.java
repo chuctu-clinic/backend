@@ -73,7 +73,7 @@ public class AdminAccountController {
         accounts.precheckUpdate(accountId, data);
         var check = stepUp.check(currentUser.require(), accountId, "UPDATE", AccountForms.payload(data), AccountForms.code(json));
         if (check.challenge() != null) return challenge(check);
-        return ResponseEntity.ok(Map.of("account", stepUp.run(check, () -> accounts.updateAccount(accountId, data)).toPublic()));
+        return ResponseEntity.ok(Map.of("account", stepUp.run(check, () -> accounts.updateAccount(currentUser.require(), accountId, data, check.confirmed())).toPublic()));
     }
 
     @PostMapping("/{id}/lock")
@@ -82,12 +82,12 @@ public class AdminAccountController {
         User admin = currentUser.require();
         var check = stepUp.check(admin, accountId, "LOCK", "", AccountForms.code(json));
         if (check.challenge() != null) return challenge(check);
-        return ResponseEntity.ok(Map.of("account", stepUp.run(check, () -> accounts.setAccountActive(admin, accountId, false)).toPublic()));
+        return ResponseEntity.ok(Map.of("account", stepUp.run(check, () -> accounts.setAccountActive(admin, accountId, false, check.confirmed())).toPublic()));
     }
 
     @PostMapping("/{id}/unlock")
     Map<String, Object> unlock(@PathVariable String id) {
-        return Map.of("account", accounts.setAccountActive(currentUser.require(), accountId(id), true).toPublic());
+        return Map.of("account", accounts.setAccountActive(currentUser.require(), accountId(id), true, true).toPublic());
     }
 
     @PutMapping("/{id}/role")
@@ -98,7 +98,7 @@ public class AdminAccountController {
         accounts.precheckRole(admin, accountId, role);
         var check = stepUp.check(admin, accountId, "ROLE", role, AccountForms.code(json));
         if (check.challenge() != null) return challenge(check);
-        return ResponseEntity.ok(Map.of("account", stepUp.run(check, () -> accounts.setRole(admin, accountId, role)).toPublic()));
+        return ResponseEntity.ok(Map.of("account", stepUp.run(check, () -> accounts.setRole(admin, accountId, role, check.confirmed())).toPublic()));
     }
 
     @PostMapping("/{id}/reset-password")
@@ -108,7 +108,7 @@ public class AdminAccountController {
         User admin = currentUser.require();
         var check = stepUp.check(admin, accountId, "RESET_PASSWORD", tempPassword, AccountForms.code(json));
         if (check.challenge() != null) return challenge(check);
-        return ResponseEntity.ok(Map.of("account", stepUp.run(check, () -> accounts.resetPassword(admin, accountId, tempPassword)).toPublic()));
+        return ResponseEntity.ok(Map.of("account", stepUp.run(check, () -> accounts.resetPassword(admin, accountId, tempPassword, check.confirmed())).toPublic()));
     }
 
     /** Thao tác trên Quản trị viên khác: chưa làm gì, mã đã gửi tới email người thao tác. */
