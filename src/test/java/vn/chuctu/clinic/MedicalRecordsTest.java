@@ -350,6 +350,37 @@ class MedicalRecordsTest extends IntegrationTest {
     }
 
     @Test
+    @DisplayName("chỉ bác sĩ lập phiếu kết quả (và quản trị viên) sửa được phiếu, bác sĩ khác bị từ chối")
+    void chiNguoiLapPhieuSuaDuoc() {
+        var reception = client().staff();
+        var doctorA = loginAs(users.findById(doctorId()).orElseThrow());
+        var other = users.findById(createUser("DOCTOR").getId()).orElseThrow();
+        jdbc.update("UPDATE users SET full_name = 'Trần Văn Bình' WHERE id = ?", other.getId());
+        var doctorB = loginAs(users.findById(other.getId()).orElseThrow());
+        String nameA = users.findById(doctorId()).orElseThrow().getFullName();
+
+        var user = client().registerUser();
+        long appt = todayAppointment(user.selfPatientId());
+        checkIn(reception, appt).expectStatus(200);
+        callIn(doctorA, appt);
+        JsonNode record = doctorA.post("/api/staff/appointments/" + appt + "/record", body("diagnosis", "Đau lưng", "advice", "Nghỉ ngơi"))
+                .expectStatus(201).json().get("record");
+        String id = record.get("id").stringValue();
+        assertThat(record.get("recordedById").stringValue()).isEqualTo(String.valueOf(doctorId()));
+
+        JsonNode err = doctorB.put("/api/staff/records/" + id, body("diagnosis", "Bác sĩ khác sửa")).expectStatus(403).json().get("error");
+        assertThat(err.get("message").stringValue()).isEqualTo("Phiếu kết quả này do bác sĩ " + nameA + " lập nên chỉ bác sĩ đó sửa được.");
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM medical_record_edits", Integer.class)).isZero();
+
+        doctorA.put("/api/staff/records/" + id, body("diagnosis", "Người lập sửa")).expectStatus(200);
+        clinicStaff().put("/api/staff/records/" + id, body("diagnosis", "Quản trị viên sửa")).expectStatus(200);
+        assertThat(jdbc.queryForObject("SELECT diagnosis FROM medical_records WHERE id = ?", String.class, Long.parseLong(id)))
+                .isEqualTo("Quản trị viên sửa");
+        // Bệnh nhân không thấy mã người lập phiếu
+        assertThat(user.get("/api/me/appointments/" + appt + "/result").expectStatus(200).json().get("record").has("recordedById")).isFalse();
+    }
+
+    @Test
     @DisplayName("[java] chỉ sửa được trong 24 giờ: đúng 24 giờ còn sửa được, quá 1 mili giây thì 403")
     void javaBienCuaSoSua() {
         var staff = clinicStaff();

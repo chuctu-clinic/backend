@@ -86,7 +86,6 @@ public class RecordService {
 
     // ---------- Hình dạng trả về giao diện ----------
 
-    /** recordView của Node. {@code appt} và {@code patient} có thể null. */
     /** Tên kỹ thuật viên đã điều trị của từng phiếu (theo lượt check-in của phiếu); không điều trị thì không có trong kết quả. */
     private Map<Long, String> technicianNames(List<MedicalRecord> list) {
         Map<Long, String> out = new HashMap<>();
@@ -102,6 +101,7 @@ public class RecordService {
         return out;
     }
 
+    /** recordView của Node. {@code appt} và {@code patient} có thể null. */
     private Map<String, Object> recordView(MedicalRecord r, Appointment appt, Patient patient, List<MedicalRecordEdit> history) {
         return recordView(r, appt, patient, history, technicianNames(List.of(r)).get(r.getId()));
     }
@@ -126,6 +126,8 @@ public class RecordService {
         out.put("advice", r.getAdvice());
         out.put("followUpDate", r.getFollowUpDate() == null ? null : r.getFollowUpDate().toString());
         out.put("doctorName", r.getDoctorName());
+        // Người lập phiếu: chỉ người này (hoặc Quản trị viên) sửa được phiếu
+        out.put("recordedById", r.getRecordedBy() == null ? null : String.valueOf(r.getRecordedBy()));
         // Kỹ thuật viên đã điều trị (null khi bác sĩ kết luận thẳng, không qua điều trị)
         out.put("technicianName", technicianName);
         List<Map<String, Object>> editHistory = new ArrayList<>();
@@ -288,6 +290,7 @@ public class RecordService {
             // Khoá dòng: hai người sửa cùng lúc xếp hàng và mỗi người so với giá trị mới nhất
             MedicalRecord r = records.findForUpdate(recordId).orElseThrow(() -> Errors.notFound(NOT_FOUND));
             Instant now = now();
+            assertOwnRecord(staff, r);
             if (now.toEpochMilli() - r.getCreatedAt().toEpochMilli() > EDIT_WINDOW.toMillis()) {
                 throw Errors.forbidden("Phiếu kết quả chỉ sửa được trong 24 giờ sau khi xác nhận.");
             }
@@ -331,6 +334,13 @@ public class RecordService {
         return recordView(record, appt, patient, edits.findByMedicalRecordIdInOrderByIdAsc(List.of(record.getId())));
     }
 
+    /** Chỉ người lập phiếu kết quả sửa được phiếu; Quản trị viên sửa được mọi phiếu. */
+    private void assertOwnRecord(User staff, MedicalRecord r) {
+        if ("ADMIN".equals(staff.getRole()) || staff.getId().equals(r.getRecordedBy())) return;
+        String name = r.getRecordedBy() == null ? null : users.findById(r.getRecordedBy()).map(User::getFullName).orElse(null);
+        throw Errors.forbidden("Phiếu kết quả này do " + (name == null ? "bác sĩ khác" : "bác sĩ " + name) + " lập nên chỉ bác sĩ đó sửa được.");
+    }
+
     /** Ghi một thay đổi vào {@code changes} nếu ô được gửi và khác giá trị cũ. Trả về true khi cần cập nhật. */
     private static boolean change(Map<String, Object> changes, String key, Opt<String> next, String current) {
         if (next.isAbsent() || Objects.equals(next.get(), current)) return false;
@@ -364,6 +374,7 @@ public class RecordService {
     private static Map<String, Object> forUser(Map<String, Object> view) {
         view.remove("editHistory");
         view.remove("recordedByName");
+        view.remove("recordedById");
         return view;
     }
 
