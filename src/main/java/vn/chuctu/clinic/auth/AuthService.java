@@ -210,6 +210,11 @@ public class AuthService {
         return recordLogin(user.getId());
     }
 
+    private static RuntimeException wrongCurrentPassword() {
+        return Errors.badRequest("Mật khẩu hiện tại chưa đúng.",
+                Map.of("fields", Map.of("currentPassword", "Mật khẩu hiện tại chưa đúng.")), "BAD_REQUEST");
+    }
+
     public User changePassword(Long userId, String currentPassword, String newPassword) {
         User user = users.findById(userId).orElse(null);
         if (user == null || user.getPasswordHash() == null) throw Errors.badRequest("Tài khoản này không dùng mật khẩu.");
@@ -329,7 +334,10 @@ public class AuthService {
     }
 
     /** Gửi mã tới email mới; email chỉ đổi sau khi nhập đúng mã. */
-    public Map<String, Object> startEmailChange(User user, String email) {
+    public Map<String, Object> startEmailChange(User user, String email, String currentPassword) {
+        // Kiểm mật khẩu trước, để người không biết mật khẩu không dò được email nào đã có người dùng
+        String hash = users.findById(user.getId()).map(User::getPasswordHash).orElse(null);
+        if (hash == null || !matches(currentPassword, hash)) throw wrongCurrentPassword();
         if (email.equals(user.getEmail())) {
             throw Errors.badRequest("Email mới trùng với email đang dùng.",
                     Map.of("fields", Map.of("email", "Email mới trùng với email đang dùng.")), "BAD_REQUEST");

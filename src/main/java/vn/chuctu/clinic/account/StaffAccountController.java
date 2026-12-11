@@ -42,13 +42,20 @@ public class StaffAccountController {
         return Map.of("user", auth.updateFullName(currentUser.require(), fullName).toPublic());
     }
 
-    /** Gửi mã tới email mới, nhập đúng mã thì mới lưu. */
+    private static final String CURRENT_PASSWORD_REQUIRED = "Vui lòng nhập mật khẩu hiện tại.";
+
+    /**
+     * Gửi mã tới email mới, nhập đúng mã thì mới lưu. Phải nhập mật khẩu hiện tại: phiên bị chiếm cũng không đổi được email
+     * sang địa chỉ khác để nhận mã xác nhận thao tác quản trị (AdminStepUp) hay mã quên mật khẩu.
+     */
     @PostMapping("/email")
     Map<String, Object> startEmailChange(@RequestBody(required = false) JsonNode json) {
         Body body = Body.of(json);
         String email = body.requiredString("email", Rule.EMAIL_STORED);
+        String currentPassword = body.requiredString("currentPassword",
+                Rule.required(CURRENT_PASSWORD_REQUIRED).min(1, CURRENT_PASSWORD_REQUIRED));
         body.check();
-        return auth.startEmailChange(currentUser.require(), email);
+        return auth.startEmailChange(currentUser.require(), email, currentPassword);
     }
 
     @PostMapping("/email/verify")

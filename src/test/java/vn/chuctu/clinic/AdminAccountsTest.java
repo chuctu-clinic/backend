@@ -472,7 +472,7 @@ class AdminAccountsTest extends IntegrationTest {
 
         // Quên mật khẩu chỉ đọc email nên giữ cách của Node: trả lời như thường, không báo lỗi độ dài
         client().post("/api/auth/staff/forgot-password", body("email", tooLong)).expectStatus(200);
-        var change = client().staff().post("/api/staff/account/email", body("email", tooLong)).expectStatus(400);
+        var change = client().staff().post("/api/staff/account/email", body("email", tooLong, "currentPassword", "ChucTu@2026")).expectStatus(400);
         assertThat(fields(change).has("email")).isTrue();
 
         admin.post("/api/admin/accounts", newAccount("email", atLimit)).expectStatus(201);
