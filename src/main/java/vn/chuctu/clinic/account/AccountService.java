@@ -16,6 +16,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 import vn.chuctu.clinic.account.AccountForms.CreateData;
 import vn.chuctu.clinic.account.AccountForms.UpdateData;
 import vn.chuctu.clinic.auth.AuthService;
+import vn.chuctu.clinic.auth.EmailGateway;
 import vn.chuctu.clinic.common.Body;
 import vn.chuctu.clinic.common.Constants;
 import vn.chuctu.clinic.common.Errors;
@@ -51,13 +52,16 @@ public class AccountService {
     private final AuthService auth;
     private final TransactionTemplate tx;
     private final Clock clock;
+    private final EmailGateway email;
 
-    public AccountService(UserRepository users, PatientService patients, AuthService auth, TransactionTemplate tx, Clock clock) {
+    public AccountService(UserRepository users, PatientService patients, AuthService auth, TransactionTemplate tx, Clock clock,
+            EmailGateway email) {
         this.users = users;
         this.patients = patients;
         this.auth = auth;
         this.tx = tx;
         this.clock = clock;
+        this.email = email;
     }
 
     private Instant now() {
@@ -214,15 +218,23 @@ public class AccountService {
         if (admin.getId().equals(id) && !"ADMIN".equals(role)) {
             throw Errors.badRequest("Không tự hạ quyền tài khoản đang đăng nhập.");
         }
-        return tx.execute(status -> {
+        String[] before = new String[1];
+        User saved = tx.execute(status -> {
             User user = getAccount(id);
             if ("USER".equals(user.getRole()) != "USER".equals(role)) {
                 throw Errors.badRequest("Không đổi được giữa Người dùng và tài khoản nội bộ. Cô chú tạo tài khoản mới cho vai trò này.",
                         null, "ROLE_CROSS");
             }
+            before[0] = user.getRole();
             user.setRole(role);
             return users.saveAndFlush(user);
         });
+        // Báo cho tài khoản nội bộ khi vai trò thật sự đổi; gửi sau khi đã lưu, lỗi gửi không làm hỏng việc đổi vai trò
+        if (!before[0].equals(role) && saved.isStaff() && saved.getEmail() != null) {
+            email.sendRoleChanged(saved.getEmail(), Constants.ROLE_LABELS.get(before[0]), Constants.ROLE_LABELS.get(role),
+                    admin.getFullName(), admin.getEmail(), now());
+        }
+        return saved;
     }
 
     /** Cấp mật khẩu tạm khi không tự lấy lại được qua email. Tự đổi mật khẩu của mình thì ở trang Tài khoản. */

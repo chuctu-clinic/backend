@@ -1,11 +1,14 @@
 package vn.chuctu.clinic.auth;
 
+import java.time.Instant;
+import java.time.format.DateTimeFormatter;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
 import vn.chuctu.clinic.common.ApiException;
 import vn.chuctu.clinic.common.AppProperties;
 import vn.chuctu.clinic.common.Rules;
+import vn.chuctu.clinic.common.VnTime;
 
 /**
  * Cổng gửi mã 6 số tới email (emailGateway.js): quên mật khẩu, đổi email của tài khoản nội bộ.
@@ -77,6 +80,41 @@ public class EmailGateway {
             }
             default -> throw new IllegalStateException("EMAIL_PROVIDER không hợp lệ: " + config.emailProvider);
         }
+    }
+
+    private static final String ROLE_CHANGED_SUBJECT = "Phòng khám Chúc Từ - Vai trò tài khoản đã thay đổi";
+    private static final DateTimeFormatter ROLE_CHANGED_TIME = DateTimeFormatter.ofPattern("HH:mm 'ngày' dd/MM/yyyy");
+
+    /**
+     * Báo cho tài khoản nội bộ khi bị đổi vai trò. Không bao giờ ném lỗi: gửi không được thì chỉ ghi log, vai trò vẫn đổi.
+     * console in ra log (trừ khi đang test), kể cả production chưa bật email.
+     */
+    public void sendRoleChanged(String to, String oldRole, String newRole, String byName, String byEmail, Instant at) {
+        String sentence = "Vai trò tài khoản nội bộ của bạn tại Phòng khám Chúc Từ đã được đổi từ " + oldRole + " sang " + newRole
+                + " bởi " + byName + " (" + byEmail + ") lúc " + ROLE_CHANGED_TIME.format(at.atZone(VnTime.ZONE)) + ".";
+        String advice = "Nếu có gì chưa đúng, hãy liên hệ quản trị viên.";
+        switch (config.emailProvider) {
+            case "smtp", "brevo" -> {
+                String text = sentence + "\n\n" + advice + "\n\nPhòng khám Chúc Từ";
+                String html = "<div style=\"font-family:Arial,sans-serif;font-size:16px;line-height:1.6;color:#2a2118;max-width:520px\">\n"
+                        + "  <p>" + escape(sentence) + "</p>\n"
+                        + "  <p style=\"color:#6b5e4e\">" + advice + "</p>\n"
+                        + "  <p>Phòng khám Chúc Từ</p>\n"
+                        + "</div>";
+                try {
+                    mailSender.send(to, config.mailFrom, ROLE_CHANGED_SUBJECT, text, html);
+                } catch (RuntimeException e) {
+                    log.error("[EMAIL] Gửi báo đổi vai trò qua {} không được: {}", config.emailProvider, e.getMessage());
+                }
+            }
+            default -> {
+                if (!config.isTest) log.info("[EMAIL] {} → {}: {}", ROLE_CHANGED_SUBJECT, to, sentence);
+            }
+        }
+    }
+
+    private static String escape(String s) {
+        return s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\"", "&quot;");
     }
 
     /** Cùng nội dung HTML với message() của emailGateway.js. */
