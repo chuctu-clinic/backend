@@ -399,13 +399,16 @@ public class QueueService {
         }
     }
 
-    /** Bác sĩ chuyển bệnh nhân của mình sang kỹ thuật viên khác (đã kiểm bằng Assignees) khi chưa lưu báo cáo; ghế giữ nguyên. */
+    /**
+     * Bác sĩ chuyển bệnh nhân của mình sang kỹ thuật viên khác (đã kiểm bằng Assignees) khi bệnh nhân còn chờ chỗ điều trị.
+     * Đã vào chỗ thì kỹ thuật viên được giao đang điều trị nên không chuyển nữa.
+     */
     public void transferTechnician(User staff, long checkinId, User technician) {
         Checkin checkin = checkins.findById(checkinId).orElseThrow(() -> Errors.notFound("Không tìm thấy lượt check-in."));
         assertOwnPatient(staff, checkin);
-        int changed = jdbc.update("UPDATE checkins SET technician_id = ? WHERE id = ? AND status IN ('WAITING_TREATMENT', 'IN_ROOM')",
+        int changed = jdbc.update("UPDATE checkins SET technician_id = ? WHERE id = ? AND status = 'WAITING_TREATMENT'",
                 technician.getId(), checkinId);
-        if (changed != 1) throw Errors.conflict("Bệnh nhân đã điều trị xong nên không chuyển kỹ thuật viên được.", "NOT_IN_TREATMENT");
+        if (changed != 1) throw Errors.conflict("Bệnh nhân đã vào điều trị nên không chuyển kỹ thuật viên được.", "NOT_WAITING_TREATMENT");
     }
 
     private Integer lowestFreeSeat(LocalDate date) {

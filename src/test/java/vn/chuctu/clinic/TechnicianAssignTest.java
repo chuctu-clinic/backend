@@ -173,29 +173,34 @@ class TechnicianAssignTest extends IntegrationTest {
     }
 
     @Test
-    @DisplayName("bác sĩ chuyển kỹ thuật viên khi bệnh nhân đang ngồi ghế: ghế giữ nguyên, người mới lưu được báo cáo")
-    void chuyenKtvKhiDangNgoiGhe() {
-        autoInvite(true);
+    @DisplayName("bác sĩ chuyển kỹ thuật viên khi bệnh nhân còn chờ chỗ: người mới mời và lưu được báo cáo")
+    void chuyenKtvKhiChoCho() {
         long appt = examining("Bệnh nhân A");
         order(appt, technicianId()).expectStatus(200);
-        Object seat = row(appt).get("seat_no");
         doctor.post("/api/staff/exam/" + checkinId(appt) + "/technician", body("technicianId", String.valueOf(ktv2Id))).expectStatus(200);
-        assertThat(row(appt).get("seat_no")).isEqualTo(seat);
         assertThat(technicianOf(appt)).isEqualTo(ktv2Id);
+        ktv1.post("/api/staff/treatment/invite", body()).expectStatus(409);
+        assertThat(row(appt).get("status")).isEqualTo("WAITING_TREATMENT");
+        ktv2.post("/api/staff/treatment/invite", body()).expectStatus(200);
+        assertThat(row(appt).get("status")).isEqualTo("IN_ROOM");
         report(ktv1, appt).expectStatus(403);
         report(ktv2, appt).expectStatus(200);
     }
 
     @Test
-    @DisplayName("đã lưu báo cáo thì không chuyển kỹ thuật viên được")
-    void chuyenKtvSauBaoCao() {
+    @DisplayName("bệnh nhân đã vào chỗ điều trị hoặc đã lưu báo cáo thì không chuyển kỹ thuật viên được")
+    void chuyenKtvKhiDaVaoCho() {
         autoInvite(true);
         long appt = examining("Bệnh nhân A");
         order(appt, technicianId()).expectStatus(200);
-        report(ktv1, appt).expectStatus(200);
-        var res = doctor.post("/api/staff/exam/" + checkinId(appt) + "/technician", body("technicianId", String.valueOf(ktv2Id))).expectStatus(409);
-        assertThat(res.json().get("error").get("code").stringValue()).isEqualTo("NOT_IN_TREATMENT");
-        assertThat(res.json().get("error").get("message").stringValue()).isEqualTo("Bệnh nhân đã điều trị xong nên không chuyển kỹ thuật viên được.");
+        assertThat(row(appt).get("status")).isEqualTo("IN_ROOM");
+        for (int i = 0; i < 2; i++) {
+            var res = doctor.post("/api/staff/exam/" + checkinId(appt) + "/technician", body("technicianId", String.valueOf(ktv2Id))).expectStatus(409);
+            assertThat(res.json().get("error").get("code").stringValue()).isEqualTo("NOT_WAITING_TREATMENT");
+            assertThat(res.json().get("error").get("message").stringValue()).isEqualTo("Bệnh nhân đã vào điều trị nên không chuyển kỹ thuật viên được.");
+            assertThat(technicianOf(appt)).isEqualTo(technicianId());
+            if (i == 0) report(ktv1, appt).expectStatus(200);
+        }
     }
 
     @Test
