@@ -174,6 +174,33 @@ public class AccountService {
         }
     }
 
+    /**
+     * Kiểm tra trước khi xin hoặc dùng mã xác nhận (AdminStepUp): cùng các lỗi updateAccount sẽ báo, để không tốn mã cho
+     * một lần sửa chắc chắn hỏng. updateAccount vẫn kiểm lại trong giao dịch.
+     */
+    public void precheckUpdate(long id, UpdateData data) {
+        User user = getAccount(id);
+        PatientService.assertFresh(user.getInfoUpdatedAt() != null ? user.getInfoUpdatedAt() : user.getCreatedAt(),
+                data.expectedUpdatedAt());
+        if (user.isStaff() && data.email().isPresent() && data.email().get() == null) throw emailRequired();
+        assertUnique(data.phone().get(), "USER".equals(user.getRole()), data.email().get(), user.getId());
+    }
+
+    /** Kiểm tra đổi vai trò trước khi xin hoặc dùng mã: tự hạ quyền, đổi qua lại giữa Người dùng và nội bộ. */
+    public void precheckRole(User admin, long id, String role) {
+        assertRoleChange(admin, id, role, getAccount(id));
+    }
+
+    private static void assertRoleChange(User admin, long id, String role, User user) {
+        if (admin.getId().equals(id) && !"ADMIN".equals(role)) {
+            throw Errors.badRequest("Không tự hạ quyền tài khoản đang đăng nhập.");
+        }
+        if ("USER".equals(user.getRole()) != "USER".equals(role)) {
+            throw Errors.badRequest("Không đổi được giữa Người dùng và tài khoản nội bộ. Cô chú tạo tài khoản mới cho vai trò này.",
+                    null, "ROLE_CROSS");
+        }
+    }
+
     /** Sửa thông tin; đọc lại và so mốc thời gian trong giao dịch, chỉ ghi các cột đã đổi, rồi đồng bộ hồ sơ chính chủ. */
     public User updateAccount(long id, UpdateData data) {
         String phone = data.phone().get();
@@ -221,10 +248,7 @@ public class AccountService {
         String[] before = new String[1];
         User saved = tx.execute(status -> {
             User user = getAccount(id);
-            if ("USER".equals(user.getRole()) != "USER".equals(role)) {
-                throw Errors.badRequest("Không đổi được giữa Người dùng và tài khoản nội bộ. Cô chú tạo tài khoản mới cho vai trò này.",
-                        null, "ROLE_CROSS");
-            }
+            assertRoleChange(admin, id, role, user);
             before[0] = user.getRole();
             user.setRole(role);
             return users.saveAndFlush(user);

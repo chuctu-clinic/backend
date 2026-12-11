@@ -152,6 +152,11 @@ public class OtpService {
         return doc;
     }
 
+    /** Mã vừa kiểm đúng nhưng việc đi kèm không làm được: cho dùng lại (lượt nhập sai đã tính vẫn giữ). */
+    public void release(VerificationCode doc) {
+        codes.releaseUse(doc.getId());
+    }
+
     /** Lần xin mã gần nhất của số điện thoại và mục đích (kể cả đã dùng hay hết hạn), null nếu chưa có. */
     public VerificationCode lastCode(String phone, String purpose) {
         return codes.findFirstByPhoneAndPurposeOrderByCreatedAtDescIdDesc(phone, purpose).orElse(null);

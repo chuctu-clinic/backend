@@ -51,4 +51,10 @@ public interface VerificationCodeRepository extends JpaRepository<VerificationCo
     @Modifying
     @Query("update VerificationCode c set c.usedAt = :now where c.id = :id and c.usedAt is null")
     int markUsed(@Param("id") Long id, @Param("now") Instant now);
+
+    /** Trả lại mã đã đánh dấu dùng khi thao tác đi kèm thất bại (AdminStepUp), để thử lại không cần mã mới. */
+    @Transactional
+    @Modifying
+    @Query("update VerificationCode c set c.usedAt = null where c.id = :id")
+    int releaseUse(@Param("id") Long id);
 }

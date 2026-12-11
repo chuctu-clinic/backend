@@ -163,4 +163,45 @@ class AdminStepUpTest extends IntegrationTest {
                 .orElseThrow().getId());
         admin.patch("/api/admin/accounts/" + self, body("fullName", "Quản Trị Chính")).expectStatus(200);
     }
+
+    private int adminCodes() {
+        return jdbc.queryForObject("SELECT COUNT(*) FROM verification_codes WHERE purpose = 'ADMIN_ACTION'", Integer.class);
+    }
+
+    @Test
+    @DisplayName("sửa email trùng tài khoản khác thì báo ngay, không gửi mã")
+    void emailTrungKhongXinMa() {
+        jdbc.update("UPDATE users SET email = 'quantri2@chuctu.vn' WHERE id = ?", Long.parseLong(b));
+        admin.patch("/api/admin/accounts/" + b, body("email", "letan@chuctu.vn")).expectStatus(409);
+        assertThat(adminCodes()).isZero();
+    }
+
+    @Test
+    @DisplayName("thông tin đã bị người khác sửa thì báo ngay, không gửi mã")
+    void duLieuCuKhongXinMa() {
+        var res = admin.patch("/api/admin/accounts/" + b, body("fullName", "Quản Trị Hai", "expectedUpdatedAt", "2020-01-01T00:00:00.000Z"))
+                .expectStatus(409);
+        assertThat(errorCode(res)).isEqualTo("STALE");
+        assertThat(adminCodes()).isZero();
+    }
+
+    @Test
+    @DisplayName("đổi Quản trị viên sang Người dùng thì báo ROLE_CROSS ngay, không gửi mã")
+    void roleCrossKhongXinMa() {
+        var res = admin.put("/api/admin/accounts/" + b + "/role", body("role", "USER")).expectStatus(400);
+        assertThat(errorCode(res)).isEqualTo("ROLE_CROSS");
+        assertThat(adminCodes()).isZero();
+    }
+
+    @Test
+    @DisplayName("mã đúng nhưng thao tác lỗi ở bước lưu thì mã vẫn còn để thử lại")
+    void loiKhiLuuKhongMatMa() {
+        jdbc.update("UPDATE users SET email = 'quantri2@chuctu.vn' WHERE id = ?", Long.parseLong(b));
+        String c = code(admin.patch("/api/admin/accounts/" + b, body("email", "moi@chuctu.vn")).expectStatus(202));
+        // Trong lúc chờ mã, email đó bị gán cho tài khoản khác
+        jdbc.update("UPDATE users SET email = 'moi@chuctu.vn' WHERE email = 'letan@chuctu.vn'");
+        admin.patch("/api/admin/accounts/" + b, body("email", "moi@chuctu.vn", "code", c)).expectStatus(409);
+        jdbc.update("UPDATE users SET email = 'letan@chuctu.vn' WHERE email = 'moi@chuctu.vn' AND id <> ?", Long.parseLong(b));
+        admin.patch("/api/admin/accounts/" + b, body("email", "moi@chuctu.vn", "code", c)).expectStatus(200);
+    }
 }

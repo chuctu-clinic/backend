@@ -26,10 +26,13 @@ public class AdminStepUp {
     static final String PURPOSE = "ADMIN_ACTION";
     static final String MISMATCH = "Mã này dùng cho thao tác khác. Cô chú bấm \"Gửi lại mã\" để nhận mã mới.";
 
-    /** challenge khác null: chưa làm gì, trả 202 kèm thông tin mã; null: được làm tiếp. */
-    public record Result(Map<String, Object> challenge) {}
+    /**
+     * challenge khác null: chưa làm gì, trả 202 kèm thông tin mã; null: được làm tiếp. used: mã vừa dùng (null nếu không cần
+     * mã), để trả lại nếu thao tác thất bại.
+     */
+    public record Result(Map<String, Object> challenge, VerificationCode used) {}
 
-    private static final Result PASS = new Result(null);
+    private static final Result PASS = new Result(null, null);
 
     private final OtpService otp;
     private final UserRepository users;
@@ -64,7 +67,7 @@ public class AdminStepUp {
             Map<String, Object> out = new LinkedHashMap<>(otp.issue(key, PURPOSE, data, actor.getEmail()));
             out.put("otpRequired", true);
             out.put("email", actor.getEmail());
-            return new Result(out);
+            return new Result(out, null);
         }
 
         // Đối chiếu trước khi kiểm mã để mã của thao tác khác không tốn lượt nhập
@@ -77,7 +80,16 @@ public class AdminStepUp {
                     && Objects.equals(data.get("payloadHash"), hash);
             if (!same) throw Errors.badRequest(MISMATCH, null, "CODE_MISMATCH");
         }
-        otp.verify(key, PURPOSE, code);
-        return PASS;
+        return new Result(null, otp.verify(key, PURPOSE, code));
+    }
+
+    /** Chạy thao tác sau khi đã qua bước mã; thao tác báo lỗi (trùng email, dữ liệu cũ...) thì trả lại mã để thử lại. */
+    public <T> T run(Result check, java.util.function.Supplier<T> action) {
+        try {
+            return action.get();
+        } catch (RuntimeException e) {
+            if (check.used() != null) otp.release(check.used());
+            throw e;
+        }
     }
 }

@@ -70,9 +70,10 @@ public class AdminAccountController {
         // Như Node: kiểm tra dữ liệu trước, tra cứu mã sau
         var data = AccountForms.update(Body.of(json));
         long accountId = accountId(id);
+        accounts.precheckUpdate(accountId, data);
         var check = stepUp.check(currentUser.require(), accountId, "UPDATE", AccountForms.payload(data), AccountForms.code(json));
         if (check.challenge() != null) return challenge(check);
-        return ResponseEntity.ok(Map.of("account", accounts.updateAccount(accountId, data).toPublic()));
+        return ResponseEntity.ok(Map.of("account", stepUp.run(check, () -> accounts.updateAccount(accountId, data)).toPublic()));
     }
 
     @PostMapping("/{id}/lock")
@@ -81,7 +82,7 @@ public class AdminAccountController {
         User admin = currentUser.require();
         var check = stepUp.check(admin, accountId, "LOCK", "", AccountForms.code(json));
         if (check.challenge() != null) return challenge(check);
-        return ResponseEntity.ok(Map.of("account", accounts.setAccountActive(admin, accountId, false).toPublic()));
+        return ResponseEntity.ok(Map.of("account", stepUp.run(check, () -> accounts.setAccountActive(admin, accountId, false)).toPublic()));
     }
 
     @PostMapping("/{id}/unlock")
@@ -94,9 +95,10 @@ public class AdminAccountController {
         String role = AccountForms.role(Body.of(json));
         long accountId = accountId(id);
         User admin = currentUser.require();
+        accounts.precheckRole(admin, accountId, role);
         var check = stepUp.check(admin, accountId, "ROLE", role, AccountForms.code(json));
         if (check.challenge() != null) return challenge(check);
-        return ResponseEntity.ok(Map.of("account", accounts.setRole(admin, accountId, role).toPublic()));
+        return ResponseEntity.ok(Map.of("account", stepUp.run(check, () -> accounts.setRole(admin, accountId, role)).toPublic()));
     }
 
     @PostMapping("/{id}/reset-password")
@@ -106,7 +108,7 @@ public class AdminAccountController {
         User admin = currentUser.require();
         var check = stepUp.check(admin, accountId, "RESET_PASSWORD", tempPassword, AccountForms.code(json));
         if (check.challenge() != null) return challenge(check);
-        return ResponseEntity.ok(Map.of("account", accounts.resetPassword(admin, accountId, tempPassword).toPublic()));
+        return ResponseEntity.ok(Map.of("account", stepUp.run(check, () -> accounts.resetPassword(admin, accountId, tempPassword)).toPublic()));
     }
 
     /** Thao tác trên Quản trị viên khác: chưa làm gì, mã đã gửi tới email người thao tác. */
