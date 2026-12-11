@@ -60,6 +60,29 @@ class QueueListFixesTest extends IntegrationTest {
     }
 
     @Test
+    @DisplayName("số thứ tự hàng chờ đánh riêng theo từng bác sĩ, kèm tên bác sĩ được giao")
+    void soThuTuTheoTungBacSi() {
+        var staff = client().staff();
+        var other = createUser("DOCTOR");
+        jdbc.update("UPDATE users SET full_name = 'Trần Văn Bình' WHERE id = ?", other.getId());
+        long a1 = todayAppointment("Người A Một");
+        long b1 = todayAppointment("Người B Một");
+        long a2 = todayAppointment("Người A Hai");
+        checkIn(staff, a1).expectStatus(200);
+        checkIn(staff, b1, other.getId()).expectStatus(200);
+        checkIn(staff, a2).expectStatus(200);
+
+        JsonNode items = staff.get("/api/staff/appointments").expectStatus(200).json().get("items");
+        java.util.Map<String, JsonNode> byId = new java.util.HashMap<>();
+        for (JsonNode item : items) byId.put(item.get("id").stringValue(), item.get("checkin"));
+        assertThat(byId.get(String.valueOf(a1)).get("queueNo").intValue()).isEqualTo(1);
+        assertThat(byId.get(String.valueOf(a2)).get("queueNo").intValue()).isEqualTo(2);
+        assertThat(byId.get(String.valueOf(b1)).get("queueNo").intValue()).isEqualTo(1);
+        assertThat(byId.get(String.valueOf(b1)).get("doctorName").stringValue()).isEqualTo("Trần Văn Bình");
+        assertThat(byId.get(String.valueOf(a1)).get("doctorId").stringValue()).isEqualTo(String.valueOf(doctorId()));
+    }
+
+    @Test
     @DisplayName("[java] người dùng huỷ được phiếu đặt tại quầy cho hồ sơ của mình (phiếu không ghi userId)")
     void huyPhieuQuayCuaHoSoMinh() {
         var user = client().registerUser();

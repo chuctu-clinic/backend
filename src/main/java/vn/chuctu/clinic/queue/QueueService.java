@@ -153,8 +153,8 @@ public class QueueService {
 
     /**
      * Check-in một phiếu hôm nay (UC.7.3). Đổi trạng thái phiếu và tạo dòng check-in trong cùng một giao dịch: một trong hai
-     * lỗi thì cả hai quay lui (thay cho code bù trừ của Node). Lấp chỗ (nếu tự động mời đang bật) chạy sau khi giao dịch
-     * đã commit. {@code doctor}: bác sĩ lễ tân giao khám (đã kiểm bằng Assignees). Trả về mã check-in mới.
+     * lỗi thì cả hai quay lui (thay cho code bù trừ của Node). Check-in không lấp chỗ điều trị: người vừa đến vào hàng chờ khám
+     * của bác sĩ. {@code doctor}: bác sĩ lễ tân giao khám (đã kiểm bằng Assignees). Trả về mã check-in mới.
      */
     public long checkIn(User staff, long appointmentId, User doctor) {
         Instant now = businessClock.now().truncatedTo(ChronoUnit.MILLIS);
@@ -741,8 +741,8 @@ public class QueueService {
     }
 
     /**
-     * Thông tin check-in của từng phiếu trong ngày, gắn vào Lịch trong ngày: giờ check-in, giờ vào khám, nhóm ưu tiên và
-     * thứ tự trong hàng chờ. Khoá của kết quả là mã phiếu khám.
+     * Thông tin check-in của từng phiếu trong ngày, gắn vào Lịch trong ngày: giờ check-in, giờ vào khám, nhóm ưu tiên, bác sĩ
+     * được giao và thứ tự trong hàng chờ của bác sĩ đó (mỗi bác sĩ một hàng). Khoá của kết quả là mã phiếu khám.
      */
     public Map<Long, Map<String, Object>> checkinsByAppointment(Collection<Long> appointmentIds) {
         Map<Long, Map<String, Object>> out = new HashMap<>();
@@ -755,8 +755,14 @@ public class QueueService {
         for (LocalDate date : waitingDates) {
             List<Checkin> list = new ArrayList<>(checkins.findByVisitDateAndStatus(date, "WAITING"));
             sortWaiting(list);
-            for (int i = 0; i < list.size(); i++) order.put(list.get(i).getId(), i + 1);
+            // Đánh số riêng trong hàng của từng bác sĩ (lượt cũ chưa giao bác sĩ là một hàng riêng)
+            Map<Long, Integer> next = new HashMap<>();
+            for (Checkin c : list) {
+                int no = next.merge(c.getDoctorId() == null ? 0L : c.getDoctorId(), 1, Integer::sum);
+                order.put(c.getId(), no);
+            }
         }
+        Map<Long, String> names = staffNames(found);
         for (Checkin c : found) {
             Map<String, Object> view = new LinkedHashMap<>();
             view.put("id", String.valueOf(c.getId()));
@@ -765,6 +771,8 @@ public class QueueService {
             view.put("checkInTime", c.getCheckInTime());
             view.put("enteredAt", c.getEnteredAt());
             view.put("queueNo", order.get(c.getId()));
+            view.put("doctorId", c.getDoctorId() == null ? null : String.valueOf(c.getDoctorId()));
+            view.put("doctorName", c.getDoctorId() == null ? null : names.get(c.getDoctorId()));
             out.put(c.getAppointmentId(), view);
         }
         return out;
