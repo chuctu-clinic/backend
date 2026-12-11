@@ -81,7 +81,7 @@ $env:JAVA_HOME = "C:\Program Files\Eclipse Adoptium\jdk-21.0.13.9-hotspot"
 
 Khi thấy dòng `Started ClinicApplication` là server đã chạy. Kiểm tra bằng cách mở http://localhost:4000/api/health, nếu thấy `{"ok":true}` là được.
 
-Lần chạy đầu, server tự tạo bảng và tạo sẵn tài khoản Admin, Tiếp tân cùng 4 trang thông tin (Giới thiệu, Dịch vụ, Hướng dẫn, Liên hệ).
+Lần chạy đầu, server tự tạo bảng và tạo sẵn tài khoản Admin, Tiếp tân, Bác sĩ, Kỹ thuật viên cùng 4 trang thông tin (Giới thiệu, Dịch vụ, Hướng dẫn, Liên hệ).
 
 ### Bước 4: Chạy giao diện
 
@@ -119,8 +119,8 @@ Muốn có sẵn dữ liệu để thử (bệnh nhân, lịch hẹn, hàng đ�
 ```
 
 - Dùng database riêng `chuctu_demo`. **Mỗi lần khởi động, database này bị xoá và tạo lại.**
-- Có sẵn: hơn 70 hồ sơ bệnh nhân, lịch sử khám 2 tháng, lượt khám hôm nay ở đủ 6 bước (chờ khám, đang khám, chờ điều trị, đang điều trị, chờ kết luận, đã hoàn thành), phiếu kết quả đã sửa, phiếu đổi giờ, phiếu tự huỷ vì không đến, hồ sơ bị khoá.
-- Thêm nhân viên mẫu (mật khẩu `ChucTu@2026`): bác sĩ `bacsi2@chuctu.vn`, kỹ thuật viên `ktv2@chuctu.vn`, tiếp tân `letan2@chuctu.vn`, và `nghiviec@chuctu.vn` là tài khoản đã khoá.
+- Có sẵn: hơn 70 hồ sơ bệnh nhân, lịch trực các tuần quanh hôm nay, lịch sử khám 2 tháng, lượt khám hôm nay ở đủ 6 bước (chờ khám, đang khám, chờ điều trị, đang điều trị, chờ kết luận, đã hoàn thành), phiếu kết quả đã sửa, phiếu đổi giờ, phiếu tự huỷ vì không đến, hồ sơ bị khoá.
+- Thêm nhân viên mẫu (mật khẩu `ChucTu@2026`): bác sĩ `bacsi2@chuctu.vn` … `bacsi5@chuctu.vn`, kỹ thuật viên `ktv2@chuctu.vn` … `ktv5@chuctu.vn`, tiếp tân `letan2@chuctu.vn` … `letan5@chuctu.vn`, và `nghiviec@chuctu.vn` là tài khoản đã khoá. Lịch trực mẫu chia họ theo ca để thấy ô chọn bác sĩ, kỹ thuật viên chỉ hiện người đang trực.
 - Tài khoản người dùng `0987654321` (số thử nghiệm của Firebase, mã `123456`) có 4 hồ sơ (bản thân, vợ, con, cha đã khoá) và phiếu ở mọi trạng thái.
 - Database `chuctu` không bị đụng tới.
 - Bị từ chối khi `NODE_ENV=production`.
@@ -155,9 +155,11 @@ Biến để trống thì dùng giá trị mặc định. Biến môi trường 
 | --- | --- |
 | `SEED_ADMIN_PHONE`, `SEED_ADMIN_EMAIL`, `SEED_ADMIN_NAME`, `SEED_ADMIN_PASSWORD` | Tài khoản Admin |
 | `SEED_RECEPTIONIST_PHONE`, `SEED_RECEPTIONIST_EMAIL`, `SEED_RECEPTIONIST_NAME`, `SEED_RECEPTIONIST_PASSWORD` | Tài khoản Tiếp tân |
+| `SEED_DOCTOR_PHONE`, `SEED_DOCTOR_EMAIL`, `SEED_DOCTOR_NAME`, `SEED_DOCTOR_PASSWORD` | Tài khoản Bác sĩ |
+| `SEED_TECHNICIAN_PHONE`, `SEED_TECHNICIAN_EMAIL`, `SEED_TECHNICIAN_NAME`, `SEED_TECHNICIAN_PASSWORD` | Tài khoản Kỹ thuật viên |
 
-- Chỉ tạo khi chưa có tài khoản với email đó. Đổi mật khẩu ở đây **không** đổi mật khẩu của tài khoản đã có.
-- Production **bắt buộc** có `SEED_ADMIN_PASSWORD` (ít nhất 8 ký tự, khác mật khẩu mẫu). Không đặt `SEED_RECEPTIONIST_PASSWORD` thì không tạo Tiếp tân, Admin tự thêm sau.
+- Chỉ tạo khi chưa có tài khoản nội bộ với email đó. Đổi mật khẩu ở đây **không** đổi mật khẩu của tài khoản đã có.
+- Production **bắt buộc** có `SEED_ADMIN_PASSWORD` (ít nhất 8 ký tự, khác mật khẩu mẫu). Không đặt `SEED_RECEPTIONIST_PASSWORD`, `SEED_DOCTOR_PASSWORD`, `SEED_TECHNICIAN_PASSWORD` thì không tạo tài khoản tương ứng, Admin tự thêm sau.
 
 ### Gửi mã xác nhận
 
@@ -289,11 +291,12 @@ WHERE u.role <> 'USER' GROUP BY u.id, u.full_name;
 ```
 src/main/java/vn/chuctu/clinic/
   auth/          đăng ký, đăng nhập, mã xác nhận, Firebase, gửi email
-  account/       tài khoản người dùng và nhân viên (Admin quản lý)
+  account/       tài khoản người dùng và nhân viên (Admin quản lý), danh sách bác sĩ/KTV để chọn
   patient/       hồ sơ bệnh nhân
   appointment/   đặt lịch, huỷ, đổi giờ, khung giờ
-  queue/         check-in, hàng đợi 5 ghế, mời vào khám
-  record/        phiếu kết quả khám
+  queue/         check-in, hàng đợi 5 ghế, khám, chỉ định và điều trị, người được giao
+  record/        phiếu kết quả khám, trang tổng hợp hồ sơ (mã QR)
+  duty/          lịch trực theo ca, ai đang trực ca hiện tại
   post/          bài viết, trang thông tin, ảnh tải lên
   dashboard/     số liệu trang Tổng quan
   security/      phiên đăng nhập, CORS, chống CSRF, giới hạn kích thước yêu cầu
@@ -330,6 +333,7 @@ Mọi quy tắc đều được kiểm tra ở server. Giao diện ẩn hay hi�
 - Khung giờ: 8:00, 9:00, 10:00, 11:00, 13:00, 14:00, 15:00, 16:00.
 - Mỗi khung tối đa 6 phiếu, không vượt kể cả khi nhiều người đặt cùng lúc.
 - Một bệnh nhân chỉ có một phiếu còn hiệu lực mỗi ngày, kể cả khi đổi giờ.
+- Tiếp tân đặt hộ trước tối đa 7 ngày, được chọn cả khung đang diễn ra. Từ 16:30 (hết giờ nhận bệnh) không đặt hộ hay đổi giờ sang khung nào của hôm nay nữa, vì phiếu đó không check-in được.
 
 **Huỷ phiếu**
 - Người dùng tự huỷ được khi chưa check-in.
@@ -337,11 +341,14 @@ Mọi quy tắc đều được kiểm tra ở server. Giao diện ẩn hay hi�
 
 **Hàng đợi**
 - Nhận bệnh từ 8:00 đến 16:30. Phiếu không đến tự huỷ lúc 17:00.
-- Phòng khám có 5 ghế. Nhóm Ưu tiên (đến đúng khung giờ đã đặt) đứng trước nhóm Thường, trong mỗi nhóm xếp theo giờ check-in.
-- Có thể bật tự động mời người kế tiếp vào ghế trống.
+- Mỗi bác sĩ có hàng chờ khám riêng, số thứ tự đánh riêng trong hàng của từng bác sĩ (Lịch trong ngày và màn hình chờ hiện theo từng bác sĩ). Nhóm Ưu tiên (phiếu đặt trước, check-in trong khung giờ đã đặt, sớm tối đa 15 phút) đứng trước nhóm Thường, trong mỗi nhóm xếp theo giờ check-in. Khách tiếp nhận tại quầy luôn thuộc nhóm Thường.
+- Phòng điều trị có 5 chỗ. Kỹ thuật viên mời người chờ điều trị vào chỗ trống; có thể bật tự động mời người kế tiếp.
+- Một lượt khám đi qua: Chờ khám → Đang khám → Chờ điều trị → Đang điều trị → Chờ kết luận → Đã hoàn thành.
 - Tiếp nhận tại quầy (bệnh nhân đang có mặt): server tự đặt phiếu hôm nay vào khung đang diễn ra, khung đó đầy thì khung còn chỗ gần nhất, rồi check-in ngay. Hết chỗ cả ngày hoặc ngoài giờ nhận bệnh thì không tạo phiếu.
 
 **Khám và chỉ định**
+- Khi check-in, tiếp tân phải chọn bác sĩ khám; khi chỉ định điều trị, bác sĩ phải chọn kỹ thuật viên. Chỉ bác sĩ, kỹ thuật viên được giao (hoặc Admin) thao tác lượt đó. Tiếp tân chuyển được bệnh nhân sang bác sĩ khác khi bệnh nhân còn chờ khám (đã vào khám thì không đổi được); trang Hàng đợi gắn nhãn bác sĩ không trực ca hiện tại. Bác sĩ chuyển được sang kỹ thuật viên khác khi bệnh nhân còn chờ chỗ điều trị (đã vào chỗ thì không chuyển được).
+- Lượt chờ khám chưa giao bác sĩ (tạo trước khi có tính năng giao người) không vào hàng của bác sĩ nào: tiếp tân giao cho một bác sĩ, hoặc Admin gọi khám. Ở các bước sau, lượt chưa giao bác sĩ hay kỹ thuật viên thì ai cũng thao tác được như trước.
 - Khi chỉ định điều trị, bác sĩ phải nhập triệu chứng, mạch, huyết áp, chẩn đoán ban đầu, ghi chú cho kỹ thuật viên và chọn ít nhất một kỹ thuật. Tiền sử bệnh không bắt buộc.
 
 **Lịch trực**
@@ -355,7 +362,8 @@ Mọi quy tắc đều được kiểm tra ở server. Giao diện ẩn hay hi�
 **Phiếu kết quả**
 - Bắt buộc có chẩn đoán và lời khuyên của bác sĩ; khi sửa phiếu không được xoá trống hai ô này.
 - Ghi kèm kỹ thuật viên đã điều trị (lấy theo lượt khám); bác sĩ kết luận thẳng không qua điều trị thì không có.
-- Sửa được trong 24 giờ sau khi xác nhận.
+- Sửa được trong 24 giờ sau khi xác nhận, chỉ bởi bác sĩ đã lập phiếu (hoặc Admin).
+- Phiếu kết quả in kèm mã QR trỏ tới trang tổng hợp hồ sơ `/ho-so/{id}`. Chỉ chủ tài khoản giữ hồ sơ xem được, sau khi đăng nhập bằng số điện thoại và mã xác nhận.
 
 **Tài khoản**
 - Khoá tài khoản hay đổi vai trò có hiệu lực ngay.
@@ -371,6 +379,7 @@ Mọi quy tắc đều được kiểm tra ở server. Giao diện ẩn hay hi�
 - Hồ sơ chưa thuộc tài khoản nào: tiếp tân gắn vào tài khoản của số điện thoại trong hồ sơ, làm "Bản thân" (tạo tài khoản nếu chưa có) hoặc làm người nhà của tài khoản có sẵn. Bệnh nhân tự đăng ký trên website thì không tự nối hồ sơ cũ.
 
 **Mã số**
+- Phiếu khám có mã vạch Code 128 của mã phiếu; tiếp tân quét bằng máy quét ở trang Lịch trong ngày là mở sẵn hộp check-in.
 - Mã bệnh nhân dạng `CT-BN-26-0001`, mã phiếu khám dạng `CT-PK-26-2010-001`.
 - Giờ nghiệp vụ tính theo giờ Việt Nam.
 
