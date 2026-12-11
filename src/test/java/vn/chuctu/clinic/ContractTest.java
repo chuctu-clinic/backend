@@ -155,4 +155,18 @@ class ContractTest extends IntegrationTest {
         assertThat(stranger.headers().firstValue("access-control-allow-origin")).isEmpty();
         assertThat(stranger.headers().firstValue("access-control-allow-headers")).isEmpty();
     }
+
+    @Test
+    @DisplayName("[java] mã xác nhận của thao tác khác trên Quản trị viên báo CODE_MISMATCH")
+    void maThaoTacKhac() {
+        var admin = client().staff("admin@chuctu.vn");
+        String b = String.valueOf(createUser("ADMIN").getId());
+        String code = admin.put("/api/admin/accounts/" + b + "/role", java.util.Map.of("role", "DOCTOR")).expectStatus(202).json()
+                .get("devCode").stringValue();
+        var res = admin.put("/api/admin/accounts/" + b + "/role", java.util.Map.of("role", "TECHNICIAN", "code", code))
+                .expectStatus(400);
+        assertThat(res.json().get("error").get("code").stringValue()).isEqualTo("CODE_MISMATCH");
+        assertThat(res.json().get("error").get("message").stringValue())
+                .isEqualTo("Mã này dùng cho thao tác khác. Cô chú bấm \"Gửi lại mã\" để nhận mã mới.");
+    }
 }

@@ -30,7 +30,7 @@ public class VerificationCode {
     @Column(name = "code_hash", nullable = false)
     private String codeHash;
 
-    /** REGISTER | NEW_DEVICE | RESET_PASSWORD | CHANGE_EMAIL. */
+    /** REGISTER | NEW_DEVICE | RESET_PASSWORD | CHANGE_EMAIL | ADMIN_ACTION. */
     @Column(name = "purpose", nullable = false)
     private String purpose;
 

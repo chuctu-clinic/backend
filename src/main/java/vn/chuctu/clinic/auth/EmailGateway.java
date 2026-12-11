@@ -27,7 +27,9 @@ public class EmailGateway {
             "Bạn vừa yêu cầu đặt lại mật khẩu tài khoản nội bộ của Phòng khám Chúc Từ.");
     private static final Content CHANGE_EMAIL = new Content("Phòng khám Chúc Từ - Mã xác minh email",
             "Bạn vừa đổi email của tài khoản nội bộ Phòng khám Chúc Từ sang địa chỉ này.");
-    private static final String OUTRO = "Nếu không phải bạn yêu cầu, hãy bỏ qua email này. "
+    private static final Content ADMIN_ACTION = new Content("Phòng khám Chúc Từ - Mã xác nhận thao tác quản trị",
+            "Bạn vừa yêu cầu thay đổi tài khoản của một Quản trị viên khác tại Phòng khám Chúc Từ. Nhập mã để xác nhận đó là bạn.");
+    private static final String OUTRO ="Nếu không phải bạn yêu cầu, hãy bỏ qua email này. "
             + "Không đưa mã cho bất kỳ ai, kể cả nhân viên phòng khám.";
 
     private final AppProperties config;
@@ -42,6 +44,7 @@ public class EmailGateway {
         return switch (purpose) {
             case "RESET_PASSWORD" -> RESET_PASSWORD;
             case "CHANGE_EMAIL" -> CHANGE_EMAIL;
+            case "ADMIN_ACTION" -> ADMIN_ACTION;
             default -> null;
         };
     }

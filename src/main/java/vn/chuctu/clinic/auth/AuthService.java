@@ -267,7 +267,7 @@ public class AuthService {
      * được trùng giữa nhiều tài khoản, nên mã phải gắn với chính tài khoản, không gắn với số: nếu không, mã của người này
      * đặt lại được mật khẩu người kia. Không trùng với số thật vì số chỉ gồm chữ số.
      */
-    static String staffCodeKey(User user) {
+    public static String staffCodeKey(User user) {
         return "NV" + user.getId();
     }
 

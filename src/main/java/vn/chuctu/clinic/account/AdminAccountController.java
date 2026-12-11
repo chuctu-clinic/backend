@@ -30,11 +30,13 @@ public class AdminAccountController {
     private final AccountService accounts;
     private final CurrentUser currentUser;
     private final Clock clock;
+    private final AdminStepUp stepUp;
 
-    public AdminAccountController(AccountService accounts, CurrentUser currentUser, Clock clock) {
+    public AdminAccountController(AccountService accounts, CurrentUser currentUser, Clock clock, AdminStepUp stepUp) {
         this.accounts = accounts;
         this.currentUser = currentUser;
         this.clock = clock;
+        this.stepUp = stepUp;
     }
 
     @GetMapping
@@ -64,15 +66,22 @@ public class AdminAccountController {
     }
 
     @PatchMapping("/{id}")
-    Map<String, Object> update(@PathVariable String id, @RequestBody(required = false) JsonNode json) {
+    ResponseEntity<Map<String, Object>> update(@PathVariable String id, @RequestBody(required = false) JsonNode json) {
         // Như Node: kiểm tra dữ liệu trước, tra cứu mã sau
         var data = AccountForms.update(Body.of(json));
-        return Map.of("account", accounts.updateAccount(accountId(id), data).toPublic());
+        long accountId = accountId(id);
+        var check = stepUp.check(currentUser.require(), accountId, "UPDATE", AccountForms.payload(data), AccountForms.code(json));
+        if (check.challenge() != null) return challenge(check);
+        return ResponseEntity.ok(Map.of("account", accounts.updateAccount(accountId, data).toPublic()));
     }
 
     @PostMapping("/{id}/lock")
-    Map<String, Object> lock(@PathVariable String id) {
-        return Map.of("account", accounts.setAccountActive(currentUser.require(), accountId(id), false).toPublic());
+    ResponseEntity<Map<String, Object>> lock(@PathVariable String id, @RequestBody(required = false) JsonNode json) {
+        long accountId = accountId(id);
+        User admin = currentUser.require();
+        var check = stepUp.check(admin, accountId, "LOCK", "", AccountForms.code(json));
+        if (check.challenge() != null) return challenge(check);
+        return ResponseEntity.ok(Map.of("account", accounts.setAccountActive(admin, accountId, false).toPublic()));
     }
 
     @PostMapping("/{id}/unlock")
@@ -81,15 +90,28 @@ public class AdminAccountController {
     }
 
     @PutMapping("/{id}/role")
-    Map<String, Object> role(@PathVariable String id, @RequestBody(required = false) JsonNode json) {
+    ResponseEntity<Map<String, Object>> role(@PathVariable String id, @RequestBody(required = false) JsonNode json) {
         String role = AccountForms.role(Body.of(json));
-        return Map.of("account", accounts.setRole(currentUser.require(), accountId(id), role).toPublic());
+        long accountId = accountId(id);
+        User admin = currentUser.require();
+        var check = stepUp.check(admin, accountId, "ROLE", role, AccountForms.code(json));
+        if (check.challenge() != null) return challenge(check);
+        return ResponseEntity.ok(Map.of("account", accounts.setRole(admin, accountId, role).toPublic()));
     }
 
     @PostMapping("/{id}/reset-password")
-    Map<String, Object> resetPassword(@PathVariable String id, @RequestBody(required = false) JsonNode json) {
+    ResponseEntity<Map<String, Object>> resetPassword(@PathVariable String id, @RequestBody(required = false) JsonNode json) {
         String tempPassword = AccountForms.resetPassword(Body.of(json));
-        return Map.of("account", accounts.resetPassword(currentUser.require(), accountId(id), tempPassword).toPublic());
+        long accountId = accountId(id);
+        User admin = currentUser.require();
+        var check = stepUp.check(admin, accountId, "RESET_PASSWORD", tempPassword, AccountForms.code(json));
+        if (check.challenge() != null) return challenge(check);
+        return ResponseEntity.ok(Map.of("account", accounts.resetPassword(admin, accountId, tempPassword).toPublic()));
+    }
+
+    /** Thao tác trên Quản trị viên khác: chưa làm gì, mã đã gửi tới email người thao tác. */
+    private static ResponseEntity<Map<String, Object>> challenge(AdminStepUp.Result check) {
+        return ResponseEntity.status(HttpStatus.ACCEPTED).body(check.challenge());
     }
 
     /** Mã tài khoản là số; mã không phải số hay quá lớn là CastError của Mongoose: 404 chung "Không tìm thấy dữ liệu.". */

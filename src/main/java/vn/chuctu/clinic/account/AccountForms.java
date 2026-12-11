@@ -2,6 +2,7 @@ package vn.chuctu.clinic.account;
 
 import java.time.LocalDate;
 import java.util.Locale;
+import tools.jackson.databind.JsonNode;
 import vn.chuctu.clinic.common.Body;
 import vn.chuctu.clinic.common.Body.Rule;
 import vn.chuctu.clinic.common.Constants;
@@ -71,6 +72,22 @@ public final class AccountForms {
         String tempPassword = b.requiredString("tempPassword", Rule.required("Required").min(Rules.MIN_PASSWORD_LENGTH, TEMP_PASSWORD_MESSAGE));
         b.check();
         return tempPassword;
+    }
+
+    /** Mã xác nhận thao tác trên Quản trị viên khác (AdminStepUp); null nếu không gửi hoặc không phải chuỗi. */
+    public static String code(JsonNode json) {
+        JsonNode node = json == null || !json.isObject() ? null : json.get("code");
+        return node != null && node.isString() ? node.stringValue() : null;
+    }
+
+    /** Nội dung PATCH viết thành chuỗi để AdminStepUp băm: ô không gửi, gửi null và gửi giá trị khác nhau. */
+    public static String payload(UpdateData data) {
+        return String.join("|", part(data.fullName()), part(data.phone()), part(data.email()), part(data.address()));
+    }
+
+    private static String part(Opt<String> value) {
+        if (!value.isPresent()) return "-";
+        return value.get() == null ? "~" : "=" + value.get().replace("\\", "\\\\").replace("|", "\\|");
     }
 
     /**
