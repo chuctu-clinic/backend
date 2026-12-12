@@ -96,7 +96,7 @@ class AdminAccountsTest extends IntegrationTest {
                 .expectStatus(400);
         JsonNode fields = res.json().get("error").get("fields");
         assertThat(fields.get("dob").stringValue()).isEqualTo("Vui lòng chọn đủ ngày, tháng, năm sinh.");
-        assertThat(fields.get("gender").stringValue()).isEqualTo("Cô chú vui lòng chọn giới tính.");
+        assertThat(fields.get("gender").stringValue()).isEqualTo("Vui lòng chọn giới tính.");
         assertThat(fields.get("address").stringValue()).isEqualTo("Vui lòng nhập địa chỉ.");
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM users WHERE phone = '0920000001'", Integer.class)).isZero();
         // Tiếp tân, bác sĩ, kỹ thuật viên cũng phải nhập đủ các ô này

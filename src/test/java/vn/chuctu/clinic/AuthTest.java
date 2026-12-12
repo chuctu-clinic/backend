@@ -537,9 +537,9 @@ class AuthTest extends IntegrationTest {
         assertThat(fields(res).propertyNames()).containsExactly("fullName", "phone", "dob", "gender", "address");
         assertThat(fields(res).get("address").stringValue()).isEqualTo("Vui lòng nhập địa chỉ.");
         assertThat(fields(res).get("fullName").stringValue()).isEqualTo("Cô chú vui lòng nhập họ và tên.");
-        assertThat(fields(res).get("phone").stringValue()).isEqualTo("Cô chú vui lòng nhập số điện thoại.");
+        assertThat(fields(res).get("phone").stringValue()).isEqualTo("Vui lòng nhập số điện thoại.");
         assertThat(fields(res).get("dob").stringValue()).isEqualTo("Required");
-        assertThat(fields(res).get("gender").stringValue()).isEqualTo("Cô chú vui lòng chọn giới tính.");
+        assertThat(fields(res).get("gender").stringValue()).isEqualTo("Vui lòng chọn giới tính.");
 
         String today = java.time.LocalDate.now(vn.chuctu.clinic.common.VnTime.ZONE).toString();
         var body = new java.util.LinkedHashMap<String, Object>(registration("0911000009"));
@@ -548,7 +548,7 @@ class AuthTest extends IntegrationTest {
         body.put("address", "a".repeat(301));
         res = client().post("/api/auth/register", body).expectStatus(400);
         assertThat(fields(res).get("dob").stringValue()).isEqualTo("Ngày sinh phải trước hôm nay.");
-        assertThat(fields(res).get("gender").stringValue()).isEqualTo("Cô chú vui lòng chọn giới tính.");
+        assertThat(fields(res).get("gender").stringValue()).isEqualTo("Vui lòng chọn giới tính.");
         assertThat(fields(res).get("address").stringValue()).isEqualTo("Tối đa 300 ký tự.");
 
         body.put("dob", "2026-02-30");

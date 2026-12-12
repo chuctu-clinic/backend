@@ -241,9 +241,9 @@ class UserAppointmentsTest extends IntegrationTest {
         var fields = res.json().get("error").get("fields");
         assertThat(code(res)).isEqualTo("VALIDATION");
         assertThat(fields.get("patientId").stringValue()).isEqualTo("Mã không hợp lệ.");
-        assertThat(fields.get("serviceType").stringValue()).isEqualTo("Cô chú vui lòng chọn nội dung khám.");
+        assertThat(fields.get("serviceType").stringValue()).isEqualTo("Vui lòng chọn nội dung khám.");
         assertThat(fields.get("slotDate").stringValue()).isEqualTo("Ngày không hợp lệ.");
-        assertThat(fields.get("slotStart").stringValue()).isEqualTo("Cô chú vui lòng chọn giờ khám.");
+        assertThat(fields.get("slotStart").stringValue()).isEqualTo("Vui lòng chọn giờ khám.");
         var empty = user.post("/api/me/appointments", body()).expectStatus(400);
         assertThat(empty.json().get("error").get("fields").get("patientId").stringValue()).isEqualTo("Required");
     }

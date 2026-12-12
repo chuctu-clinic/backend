@@ -28,7 +28,7 @@ public final class PatientForms {
 
     private static final List<String> GENDER_KEYS = List.copyOf(Constants.GENDERS.keySet());
     private static final List<String> RELATIONSHIP_KEYS = List.copyOf(Constants.RELATIONSHIPS.keySet());
-    private static final String GENDER_MESSAGE = "Cô chú vui lòng chọn giới tính.";
+    private static final String GENDER_MESSAGE = "Vui lòng chọn giới tính.";
     private static final String RELATIONSHIP_MESSAGE = "Cô chú vui lòng chọn quan hệ với người đi khám.";
     private static final String BIRTH_YEAR_MESSAGE = "Năm sinh chưa đúng.";
     private static final String ADDRESS_REQUIRED = "Vui lòng nhập địa chỉ.";

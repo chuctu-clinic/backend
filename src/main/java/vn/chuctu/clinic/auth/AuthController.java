@@ -91,7 +91,7 @@ public class AuthController {
         String phone = body.requiredString("phone", Rule.PHONE);
         var dob = body.requiredDate("dob");
         if (dob != null && !dob.isBefore(VnTime.today(clock.instant()))) body.fail("dob", "Ngày sinh phải trước hôm nay.");
-        String gender = body.requiredEnum("gender", GENDERS, "Cô chú vui lòng chọn giới tính.");
+        String gender = body.requiredEnum("gender", GENDERS, "Vui lòng chọn giới tính.");
         String address = PatientForms.requiredAddress(body);
         // Email không bắt buộc: bỏ trống (hoặc không gửi) là không có email
         String email = body.clearableString("email", s -> Body.jsTrim(s).toLowerCase(Locale.ROOT),

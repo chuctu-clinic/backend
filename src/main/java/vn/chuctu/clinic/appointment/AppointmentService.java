@@ -101,7 +101,7 @@ public class AppointmentService {
     private Appointment createAppointment(Patient patient, String serviceType, LocalDate date, String start, String source, Long userId,
             Long createdBy, Long rescheduledFromId, String mode) {
         if (!Constants.SERVICE_TYPES.containsKey(serviceType)) {
-            throw Errors.badRequest("Nội dung khám không hợp lệ.", Map.of("fields", Map.of("serviceType", "Cô chú vui lòng chọn nội dung khám.")),
+            throw Errors.badRequest("Nội dung khám không hợp lệ.", Map.of("fields", Map.of("serviceType", "Vui lòng chọn nội dung khám.")),
                     "BAD_REQUEST");
         }
         if (patient.isLocked()) {

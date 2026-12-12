@@ -39,11 +39,11 @@ final class AppointmentForms {
     }
 
     private static String serviceType(Body b) {
-        return b.requiredEnum("serviceType", SERVICE_KEYS, "Cô chú vui lòng chọn nội dung khám.");
+        return b.requiredEnum("serviceType", SERVICE_KEYS, "Vui lòng chọn nội dung khám.");
     }
 
     private static String slotStart(Body b) {
-        return b.requiredEnum("slotStart", Rules.SLOTS, "Cô chú vui lòng chọn giờ khám.");
+        return b.requiredEnum("slotStart", Rules.SLOTS, "Vui lòng chọn giờ khám.");
     }
 
     /** bookingSchema: người dùng đặt lịch. */

@@ -26,7 +26,7 @@ public final class Phones {
      */
     public static String problem(String raw, boolean required) {
         String s = normalize(raw == null ? "" : raw);
-        if (s.isEmpty()) return required ? "Cô chú vui lòng nhập số điện thoại." : null;
+        if (s.isEmpty()) return required ? "Vui lòng nhập số điện thoại." : null;
         if (!DIGITS.matcher(s).matches()) return "Số điện thoại chỉ gồm chữ số.";
         // Phần sau số 0 đầu (hoặc sau +84) phải đủ 9 chữ số
         String rest = s.startsWith("0") ? s.substring(1) : s;

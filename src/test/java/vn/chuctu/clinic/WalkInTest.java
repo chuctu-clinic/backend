@@ -150,7 +150,7 @@ class WalkInTest extends IntegrationTest {
         now("10:20");
         JsonNode error = staff.post(URL, body("patientId", newPatient())).expectStatus(400).json().get("error");
         assertThat(error.get("code").stringValue()).isEqualTo("VALIDATION");
-        assertThat(error.get("fields").get("serviceType").stringValue()).isEqualTo("Cô chú vui lòng chọn nội dung khám.");
+        assertThat(error.get("fields").get("serviceType").stringValue()).isEqualTo("Vui lòng chọn nội dung khám.");
     }
 
     @Test

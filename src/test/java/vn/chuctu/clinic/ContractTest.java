@@ -30,7 +30,7 @@ class ContractTest extends IntegrationTest {
     void khongCoBody() {
         var res = client().send("POST", "/api/auth/login", null).expectStatus(400);
         assertThat(res.json().get("error").get("code").stringValue()).isEqualTo("VALIDATION");
-        assertThat(res.json().get("error").get("fields").get("phone").stringValue()).isEqualTo("Cô chú vui lòng nhập số điện thoại.");
+        assertThat(res.json().get("error").get("fields").get("phone").stringValue()).isEqualTo("Vui lòng nhập số điện thoại.");
     }
 
     @Test
@@ -72,7 +72,7 @@ class ContractTest extends IntegrationTest {
     private static void assertPhoneRequired(TestClient.Result res) {
         res.expectStatus(400);
         assertThat(res.json().get("error").get("code").stringValue()).isEqualTo("VALIDATION");
-        assertThat(res.json().get("error").get("fields").get("phone").stringValue()).isEqualTo("Cô chú vui lòng nhập số điện thoại.");
+        assertThat(res.json().get("error").get("fields").get("phone").stringValue()).isEqualTo("Vui lòng nhập số điện thoại.");
     }
 
     @Test

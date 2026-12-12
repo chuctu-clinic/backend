@@ -70,7 +70,7 @@ class CounterAccountTest extends IntegrationTest {
         assertThat(errorCode(res)).isEqualTo("VALIDATION");
         JsonNode fields = res.json().get("error").get("fields");
         assertThat(fields.get("dob").stringValue()).isEqualTo("Vui lòng chọn đủ ngày, tháng, năm sinh.");
-        assertThat(fields.get("gender").stringValue()).isEqualTo("Cô chú vui lòng chọn giới tính.");
+        assertThat(fields.get("gender").stringValue()).isEqualTo("Vui lòng chọn giới tính.");
         assertThat(fields.get("address").stringValue()).isEqualTo("Vui lòng nhập địa chỉ.");
         assertThat(users.findUserByPhone(PHONE)).isEmpty();
         assertThat(patients.count()).isZero();

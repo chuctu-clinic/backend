@@ -22,7 +22,7 @@ public final class Body {
     public record Rule(String requiredMessage, boolean trim, UnaryOperator<String> transform, int min, String minMessage,
             int max, String maxMessage, Function<String, String> problem) {
 
-        public static final Rule PHONE = new Rule("Cô chú vui lòng nhập số điện thoại.", false, Phones::normalize, 0, null,
+        public static final Rule PHONE = new Rule("Vui lòng nhập số điện thoại.", false, Phones::normalize, 0, null,
                 Integer.MAX_VALUE, null, s -> Phones.problem(s, true));
         public static final Rule FULL_NAME = new Rule("Cô chú vui lòng nhập họ và tên.", true, UnaryOperator.identity(), 2,
                 "Cô chú vui lòng nhập họ và tên.", 100, "Họ và tên quá dài.", null);

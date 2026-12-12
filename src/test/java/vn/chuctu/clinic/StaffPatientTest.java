@@ -96,9 +96,9 @@ class StaffPatientTest extends IntegrationTest {
         var staff = client().staff();
         var res = staff.post("/api/staff/patients", body()).expectStatus(400);
         assertThat(fields(res).get("fullName").stringValue()).isEqualTo("Cô chú vui lòng nhập họ và tên.");
-        assertThat(fields(res).get("phone").stringValue()).isEqualTo("Cô chú vui lòng nhập số điện thoại.");
+        assertThat(fields(res).get("phone").stringValue()).isEqualTo("Vui lòng nhập số điện thoại.");
         assertThat(fields(res).get("dob").stringValue()).isEqualTo("Vui lòng chọn đủ ngày, tháng, năm sinh.");
-        assertThat(fields(res).get("gender").stringValue()).isEqualTo("Cô chú vui lòng chọn giới tính.");
+        assertThat(fields(res).get("gender").stringValue()).isEqualTo("Vui lòng chọn giới tính.");
         assertThat(fields(res).get("address").stringValue()).isEqualTo("Vui lòng nhập địa chỉ.");
 
         var created = staff.post("/api/staff/patients", body("fullName", "Trần Văn Quầy", "phone", "0916000010", "dob", "1948-01-01", "gender", "NU", "address", "Hà Nội"))
