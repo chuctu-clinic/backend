@@ -101,6 +101,13 @@ public class QueueController {
         return state();
     }
 
+    /** Không cần điều trị: lưu khám sơ bộ rồi bác sĩ lập phiếu kết quả (kết luận luôn). */
+    @PostMapping("/exam/{checkinId}/prelim")
+    Map<String, Object> prelim(@PathVariable long checkinId, @RequestBody(required = false) JsonNode json) {
+        queue.savePrelim(currentUser.require(), checkinId, VisitForms.parsePrelim(json));
+        return state();
+    }
+
     /** Bác sĩ chuyển bệnh nhân của mình sang kỹ thuật viên khác khi chưa lưu báo cáo điều trị. */
     @PostMapping("/exam/{checkinId}/technician")
     Map<String, Object> transferTechnician(@PathVariable long checkinId, @RequestBody(required = false) JsonNode json) {

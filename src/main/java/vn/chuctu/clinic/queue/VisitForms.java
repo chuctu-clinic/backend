@@ -30,6 +30,9 @@ public final class VisitForms {
         }
     }
 
+    /** Khám sơ bộ khi bác sĩ kết luận luôn, không chỉ định điều trị. */
+    public record PrelimData(String symptoms, String prelimDiagnosis, String pulse, String bloodPressure, String medicalHistory) {}
+
     public record ReportData(String acupuncture, String acupressure, String physio, String other, String note) {}
 
     private static String text(Opt<String> value) {
@@ -76,6 +79,27 @@ public final class VisitForms {
         else if (other == null && body.isObject()) body.fail("treatmentOther", "Vui lòng ghi rõ kỹ thuật khác.");
         body.check();
         return new OrderData(symptoms, diagnosis, pulse, bloodPressure, new ArrayList<>(kinds), order, history, other, technicianId);
+    }
+
+    /**
+     * Khám sơ bộ khi không cần điều trị: triệu chứng, mạch, huyết áp, chẩn đoán ban đầu bắt buộc (cùng câu báo lỗi với chỉ
+     * định); tiền sử bệnh không bắt buộc.
+     */
+    public static PrelimData parsePrelim(JsonNode json) {
+        Body body = Body.of(json);
+        String symptoms = text(body.optionalText("symptoms", NOTE_MAX));
+        String diagnosis = text(body.optionalText("prelimDiagnosis", NOTE_MAX));
+        String pulse = text(body.optionalText("pulse", SHORT_MAX));
+        String bloodPressure = text(body.optionalText("bloodPressure", SHORT_MAX));
+        String history = text(body.optionalText("medicalHistory", NOTE_MAX));
+        if (body.isObject()) {
+            if (symptoms == null) body.fail("symptoms", "Vui lòng nhập triệu chứng, lý do đến khám.");
+            if (pulse == null) body.fail("pulse", "Vui lòng nhập mạch.");
+            if (bloodPressure == null) body.fail("bloodPressure", "Vui lòng nhập huyết áp.");
+            if (diagnosis == null) body.fail("prelimDiagnosis", "Vui lòng nhập chẩn đoán ban đầu.");
+        }
+        body.check();
+        return new PrelimData(symptoms, diagnosis, pulse, bloodPressure, history);
     }
 
     public static ReportData parseReport(JsonNode json) {

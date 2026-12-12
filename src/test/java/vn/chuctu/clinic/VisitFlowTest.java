@@ -168,6 +168,36 @@ class VisitFlowTest extends IntegrationTest {
     }
 
     @Test
+    @DisplayName("kết luận luôn: lưu khám sơ bộ (bắt buộc như chỉ định, trừ ghi chú cho KTV) rồi lập phiếu; hồ sơ của bệnh nhân có triệu chứng")
+    void ketLuanLuonLuuKhamSoBo() {
+        long appt = checkedIn("Phan Thị Mất Ngủ");
+        doc.post("/api/staff/exam/call-next", body()).expectStatus(200);
+        String id = checkinId(appt);
+        JsonNode fields = doc.post("/api/staff/exam/" + id + "/prelim", body("symptoms", " ")).expectStatus(400).json().get("error").get("fields");
+        assertThat(fields.get("symptoms").stringValue()).isEqualTo("Vui lòng nhập triệu chứng, lý do đến khám.");
+        assertThat(fields.get("pulse").stringValue()).isEqualTo("Vui lòng nhập mạch.");
+        assertThat(fields.get("bloodPressure").stringValue()).isEqualTo("Vui lòng nhập huyết áp.");
+        assertThat(fields.get("prelimDiagnosis").stringValue()).isEqualTo("Vui lòng nhập chẩn đoán ban đầu.");
+        assertThat(fields.has("treatmentOrder")).isFalse();
+        assertThat(fields.has("medicalHistory")).isFalse();
+
+        Map<String, Object> prelim = body("symptoms", "Mất ngủ, mệt mỏi", "prelimDiagnosis", "Thất miên", "pulse", "72", "bloodPressure", "120/80");
+        // Chỉ bác sĩ đã gọi (hoặc Quản trị viên) mới lưu được; kỹ thuật viên không có quyền ở /exam
+        otherDoc.post("/api/staff/exam/" + id + "/prelim", prelim).expectStatus(403);
+        ktv.post("/api/staff/exam/" + id + "/prelim", prelim).expectStatus(403);
+        doc.post("/api/staff/exam/" + id + "/prelim", prelim).expectStatus(200);
+        assertThat(visitStatus(appt)).isEqualTo("EXAMINING");
+        assertThat(jdbc.queryForObject("SELECT symptoms FROM checkins WHERE id = ?", String.class, Long.parseLong(id))).isEqualTo("Mất ngủ, mệt mỏi");
+
+        record(doc, appt, 201);
+        assertThat(visitStatus(appt)).isEqualTo("COMPLETED");
+        // Lượt đã kết luận thì không lưu khám sơ bộ nữa
+        doc.post("/api/staff/exam/" + id + "/prelim", prelim).expectStatus(409);
+        JsonNode visit = doc.get("/api/staff/appointments/" + appt).expectStatus(200).json();
+        assertThat(visit.toString()).contains("Mất ngủ, mệt mỏi");
+    }
+
+    @Test
     @DisplayName("gọi nhầm: trả về hàng chờ khám của bác sĩ được giao, phiếu về Đã check-in; chưa gọi thì chưa lập phiếu được")
     void traVeHangCho() {
         long appt = checkedIn("Lê Văn Nhầm");

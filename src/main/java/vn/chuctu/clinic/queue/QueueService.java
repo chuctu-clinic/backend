@@ -337,6 +337,20 @@ public class QueueService {
         if (getAutoInvite()) fillSeatsAfterCommit(checkin.getVisitDate(), List.of());
     }
 
+    /**
+     * Bác sĩ lưu khám sơ bộ khi không cần điều trị (kết luận luôn): ghi vào lượt khám, giữ trạng thái EXAMINING để bác sĩ lập
+     * phiếu kết quả tiếp. Gọi lại thì ghi đè. Bỏ chỉ định cũ (nếu có từ lần sửa chỉ định) vì lượt này không điều trị.
+     */
+    public void savePrelim(User staff, long checkinId, VisitForms.PrelimData data) {
+        Checkin checkin = requireStatus(checkinId, "EXAMINING", NOT_EXAMINING, "NOT_EXAMINING");
+        assertOwnPatient(staff, checkin);
+        int changed = jdbc.update("UPDATE checkins SET symptoms = ?, prelim_diagnosis = ?, prelim_pulse = ?, prelim_blood_pressure = ?, "
+                + "medical_history = ?, treatment_kinds = NULL, treatment_order = NULL, treatment_other = NULL, technician_id = NULL "
+                + "WHERE id = ? AND status = 'EXAMINING'",
+                data.symptoms(), data.prelimDiagnosis(), data.pulse(), data.bloodPressure(), data.medicalHistory(), checkinId);
+        if (changed != 1) throw Errors.conflict(NOT_EXAMINING, "NOT_EXAMINING");
+    }
+
     /** Sửa chỉ định khi còn chờ chỗ: người đó trở lại khám sơ bộ với bác sĩ đã khám, nội dung đã ghi vẫn giữ. */
     public void undoOrder(User staff, long checkinId) {
         Checkin checkin = requireStatus(checkinId, "WAITING_TREATMENT", NOT_WAITING_TREATMENT, "NOT_WAITING_TREATMENT");
